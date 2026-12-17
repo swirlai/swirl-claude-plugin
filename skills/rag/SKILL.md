@@ -63,7 +63,7 @@ runtime behavior change - flag it as such.
 4. Test end-to-end with a question whose answer you can verify in the
    sources:
    ```bash
-   curl -s "http://localhost:8000/swirl/sapi/search/?q=<question>&rag=true" \
+   curl -s "http://localhost:8000/swirl/sapi/search/?q=<question>&do_rag=true" \
      -H "Authorization: Token <api-key>"
    ```
    The `ai_summary` arrives asynchronously - poll the result; local models

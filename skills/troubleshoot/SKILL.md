@@ -19,7 +19,7 @@ trace in a log; find the trace before proposing a fix.
 | Evidence | Location |
 |---|---|
 | Django/API errors, auth failures | `logs/django.log` (local) / `docker compose logs swirl` |
-| Connector execution, per-provider errors | celery worker logs (`logs/celery-worker*.log` or the worker container) |
+| Connector execution, per-provider errors | celery worker logs (`logs/celery-*.log`, e.g. `celery-search-worker.log`, `celery-pagefetch-worker.log`, or the worker container) |
 | What the browser actually loaded | DevTools network tab; the served bundle, not source |
 | What's actually running | `docker compose ps`, image tags, migration state (`python manage.py showmigrations | grep '\[ \]'`) |
 | Liveness | `curl -s <base-url>/swirl/sapi/branding/` |
@@ -33,6 +33,10 @@ trace in a log; find the trace before proposing a fix.
 - Unapplied migrations after an upgrade break in surprising ways (e.g. the
   authenticator list coming back empty). `python manage.py migrate` first,
   ask questions later.
+
+**Search answers HTTP 400 naming `providers=`** (SWIRL 5.1+)
+- The `providers` value matched no active SearchProvider. Check the id,
+  name or tag, and that the provider is active and visible to this user.
 
 **One provider returns nothing**
 - Celery worker log shows the actual request and the source's actual
@@ -62,6 +66,11 @@ trace in a log; find the trace before proposing a fix.
   unquoted value in `.env` (usually the license; it is sourced as shell).
 - `password authentication failed` in the init container on a "fresh"
   install → stale named Docker volume reused old DB init.
+- After a 5.1 upgrade: a staff or superuser account refused at SSO
+  sign-in, a Microsoft sign-in refused for its tenant setting, Flower not
+  starting, or port 8000 / the MCP port no longer reachable from other
+  hosts are all expected changes with a documented setting - see the
+  5.0 → 5.1 section of `/swirl:migrate`.
 - Full upgrade symptom catalog and phase discipline: `/swirl:migrate`.
 
 **UI looks stale after an upgrade**

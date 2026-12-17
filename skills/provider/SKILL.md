@@ -26,7 +26,8 @@ Built-in connectors (the `connector` field):
 | Vector DBs | `QdrantDB`, `PineconeDB` |
 | Microsoft 365 | `M365OutlookMessages`, `M365OneDrive`, `M365OutlookCalendar`, `M365SharePointSites`, `MicrosoftTeams` |
 | Google Workspace | `GoogleDriveFiles`, `GoogleGmailMessages`, `GoogleCalendarEvents`, `GooglePeopleContacts` |
-| Box | `Box` |
+| Box | `RequestsGet` (the dedicated `Box` connector was retired in SWIRL 5.1; start from the preloaded "Files - Box.com" provider, which ships inactive) |
+| SWIRL for Backstage index (5.1+) | `TantivyIndex` |
 | Generative AI as a source | `GenAI` |
 | SWIRL Semantic Cache (Enterprise) | `SwirlCorpusConnector` |
 
@@ -94,6 +95,10 @@ curl -s "http://localhost:8000/swirl/search/?q=<test-term>&providers=<provider-n
   -H "Authorization: Token <api-key>"
 ```
 
+From SWIRL 5.1, a `providers=` value that matches no active provider is
+answered with HTTP 400 and a message naming the value - fix the name, id or
+tag (or activate the provider) rather than reading it as "no results".
+
 Confirm: results come back, titles/bodies/urls are populated (not raw JSON
 blobs), dates parse, and relevancy scores look sane. If zero results, check
 the celery worker log for the connector's actual request and the source's
@@ -106,5 +111,12 @@ actual response - the error is almost always visible there.
   source is searched alone.
 - SQL providers: the query string placement and date fields serialize
   differently per database - always test with a date-bearing row.
+- SWIRL 5.1 caps one query to one source at `SWIRL_MAX_RESULTS_PER_QUERY`
+  results (default 100); a higher `results_per_query` gets the cap and a
+  warning in the log.
+- SWIRL 5.1 Enterprise: providers that use database, index, vector or file
+  connectors, or that point at internal network addresses, run only when
+  owned by a staff or superuser account. Providers saved by other users
+  are private to them until an administrator shares them.
 - Page size limits are source-side; if the source caps at N, set
   `results_per_query` ≤ N or requests fail.

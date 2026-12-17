@@ -31,7 +31,11 @@ must succeed.
 curl https://raw.githubusercontent.com/swirlai/swirl-search/main/docker-compose.yaml -o docker-compose.yaml
 docker-compose pull && docker-compose up
 ```
-Default login is `admin` / `password` - have the user change it immediately.
+Default login is `admin` / `password`, and that password is public. From
+SWIRL 5.1, replace it at start instead: have the user set
+`SWIRL_ADMIN_PASSWORD` in their shell (a value of their own - never echo
+it) before `docker-compose up`. On an older version, or if it was not set,
+have the user change the password immediately after first sign-in.
 
 **Enterprise** (documented quick start):
 ```bash
@@ -41,7 +45,11 @@ cp env.example .env
 ```
 In `.env`, set the four REQUIRED values: `SWIRL_LICENSE=<license-json>`,
 `ADMIN_PASSWORD`, `SQL_USER`, and `SQL_PASSWORD` - never commit that file,
-never echo the license. Then `docker compose pull && docker compose up -d`,
+never echo the license. From SWIRL 5.1 a new installation started this way
+also needs its own `SECRET_KEY` in `.env` first
+(`echo "SECRET_KEY=\"$(openssl rand -hex 32)\"" >> .env`); without one
+the `swirl-init` container stops and says so. Then
+`docker compose pull && docker compose up -d`,
 and watch first-run setup with `docker compose logs -f swirl-init`.
 Login is `admin` with the `ADMIN_PASSWORD` value from `.env` - unlike
 Community, Enterprise has no default password.
@@ -66,6 +74,7 @@ cd swirl
 python swirl.py config_db        # schema, migrations, initial admin user
 python swirl.py load_data        # branding, SearchProviders, AI Providers
 python manage.py collectstatic
+./install-ui.sh                   # the Galaxy UI; without it /galaxy/ has nothing to serve
 python swirl.py start
 ```
 
