@@ -23,8 +23,10 @@ enforced by SWIRL exactly as for any API client.
 ## Tools the agent gets
 
 `search`, `get_search_results`, `list_providers`, `search_rag` (grounded
-answer + citations), `chat` (SWIRL Assistant, needs the `chat_api` license
-feature), `read_document` (windowed full text of docs from *your own*
+answer + citations; `rag_answer` is its older name and still answers), `chat` (SWIRL Assistant, needs the `chat_api` license
+feature; from SWIRL 5.1 it takes `answer_mode`: `quick`, the default, or
+`thoughtful`, which runs follow-up searches before answering),
+`read_document` (windowed full text of docs from *your own*
 results - arbitrary URLs are refused), `score_document`. Read-only resources
 (`swirl://providers`, `swirl://health`, `swirl://license`, ...) are
 secret-scrubbed by field whitelists - credentials can never appear.
@@ -71,7 +73,11 @@ static-token mode multi-user: everyone would act as one SWIRL user.
 | Symptom | Cause |
 |---|---|
 | Every tool fails with a license message | SWIRL license missing/invalid (SAPI answers 402). Check `swirl://license`. |
-| `chat` refuses | License lacks the `chat_api` feature. |
+| `chat` refuses | License lacks the `chat_api` feature (check `swirl://license`). On SWIRL 5.0 `chat` is also refused in static-token mode even with the feature licensed (fixed in 5.1); use `search_rag` there. |
+| `chat` answers with an error when `providers` is given | Pass provider ids to `chat`; names and tags are accepted by `search` but not by `chat`. |
+| `search` fails on `providers` | It takes a list (`["<name-or-tag>"]`), not a single string. |
 | Tools time out on RAG | Cold local model; raise `SWIRL_MCP_RAG_POLL_TIMEOUT`. |
 | Connection refused | `SWIRL_MCP_BASE_URL` wrong from the server's vantage point (containers: `host.docker.internal`, not `localhost`). |
+| MCP port unreachable from another host after a 5.1 upgrade (compose) | 5.1 publishes the MCP port on 127.0.0.1 by default. Set `SWIRL_MCP_PUBLISH_ADDRESS=0.0.0.0` in `.env` only if other hosts must reach it directly. |
+| Tools fail with 401 after the MCP account's password changed | A password change ends the account's API token (5.1). On the SWIRL host run `python manage.py ensure_token` again and update `SWIRL_MCP_TOKEN`. |
 | Agent sees no providers | The token's user has no shared/owned providers - fix SWIRL-side access, not the MCP config. |

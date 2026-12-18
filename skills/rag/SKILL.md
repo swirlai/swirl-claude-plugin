@@ -29,12 +29,23 @@ chain - so token cost stays flat as sources grow.
 ## AI provider model (Enterprise)
 
 AI providers are configured objects (admin UI → AI Providers, or
-`/swirl/aiproviders/` API) with:
+`/api/swirl/aiproviders/` API with a token) with:
 
-- `api_key` - never print it; placeholder `<api-key>`.
+- `api_key` - never print it; placeholder `<api-key>`. An
+  administrator's request to the AI provider API gets the stored
+  configuration back, so **never run a bare curl on it** in a session
+  that is being recorded or shared. List providers with only the safe
+  fields:
+  ```bash
+  curl -s http://localhost:8000/api/swirl/aiproviders/ \
+    -H "Authorization: Token <api-key>" \
+    | python3 -c "import sys,json; [print(p['id'], p['name'], p['model'], p['active'], p['tags'], p['defaults']) for p in json.load(sys.stdin)]"
+  ```
 - `model` - e.g. `gpt-4o`, `claude-sonnet-5`, a local Ollama model tag.
 - `config` - endpoint URL, API version, token limits.
-- `tags` / `defaults` - which provider serves which role by default.
+- `tags` / `defaults` - `tags` are the roles a provider can serve,
+  `defaults` the roles it serves by default. The provider that answers
+  is the active one with `rag` in `defaults`.
 
 Roles (a provider can hold several):
 
@@ -44,6 +55,9 @@ Roles (a provider can hold several):
 | `reader` | Embedding re-ranking of results |
 | `query` | Query understanding/rewriting |
 | `connector` | GenAI-as-a-source providers |
+| `chat` | The SWIRL Assistant |
+| `reranker` | The cross-encoder pass (see ranking models below) |
+| `improvement`, `date_extraction`, `pin_display` | Background helpers, preloaded on a local model (5.1) |
 
 Assume one active default per role. Activating/deactivating a provider is a
 runtime behavior change - flag it as such.
@@ -56,18 +70,28 @@ runtime behavior change - flag it as such.
    `localhost`). Note: some client libraries require the `api_key` field to
    be non-empty even for local Ollama - use any placeholder string.
 2. Create/activate the provider with role `rag` and confirm it's the
-   default for that role.
+   default for that role. For the Assistant it also needs the `chat` role.
+   **Bundled Ollama, check the model name first:** the preloaded
+   "Ollama (LLama, Qwen, DeepSeek etc.)" row ships with the model written
+   as `llama3.1:8b`. Change it to `ollama/llama3.1:8b` before activating
+   it; without the `ollama/` prefix every call fails at once and the log
+   says `LLM Provider NOT provided`.
 3. Verify model + token limit compatibility: the configured context limit
    must exceed SWIRL's RAG passage budget plus prompt overhead, or answers
    silently truncate.
 4. Test end-to-end with a question whose answer you can verify in the
    sources:
    ```bash
-   curl -s "http://localhost:8000/swirl/sapi/search/?q=<question>&rag=true" \
+   curl -s "http://localhost:8000/api/swirl/sapi/search/?qs=<question>&do_rag=true" \
      -H "Authorization: Token <api-key>"
    ```
-   The `ai_summary` arrives asynchronously - poll the result; local models
-   can take 60–90s on a cold load.
+   The request waits for the answer and returns it as `ai_summary` in the
+   same response, next to `results` - give curl a generous `-m` timeout.
+   A cloud model takes seconds; a local model on CPU can take minutes.
+   URL-encode the question. Reading the response: the answer text is at
+   `ai_summary[0].body[0]`, the sources it used at
+   `ai_summary[0].additional_content.sources` (`url`, `title`, `quote`);
+   without `do_rag`, `ai_summary` is an empty list.
 
 ## Ranking models: cross-encoder and embeddings (Enterprise)
 
@@ -85,8 +109,7 @@ What to know before touching anything:
   re-ranking (the `reader` role), then a **cross-encoder** that reads
   query and document together. The cross-encoder ships **on by default**
   as the final pass - there is nothing to enable. Confirm it rather than
-  configure it: a result's explain output shows cross-encoder scores per
-  result.
+  configure it: each result's `explain` holds `cross_encoder_score`.
 - The **embedding model is whatever AI Provider holds the `reader` role.**
   The default reader is spaCy: small, CPU-cheap, fine for getting started.
   To use a larger model, activate (or create) a reader-role AI Provider
@@ -112,12 +135,34 @@ slower, that's the trade the user chose; say so rather than debugging it.
 - **Prompts**: system/RAG prompts are configurable per deployment (and
   overridable per model family). Keep the grounding instruction - "answer
   only from the provided sources, cite them" - intact in any custom prompt.
-- **Timeouts**: slow local models need the RAG poll timeout raised, not the
-  prompt shortened.
+- **Timeouts**: slow local models need the timeouts raised, not the
+  prompt shortened. SWIRL gives each model call 90 seconds by default; a
+  CPU-only local model can exceed that on longer prompts, and the
+  Assistant's Thoughtful mode makes several calls in a row. For MCP
+  clients see `SWIRL_MCP_RAG_POLL_TIMEOUT` in `/swirl:mcp`.
+
+## What the bundled local model can and cannot do
+
+The compose stack's Ollama sidecar runs `llama3.1:8b` on CPU unless the
+host gives the container a GPU. Set expectations before the user judges
+SWIRL by it:
+
+- It needs about 5 GB of memory on top of SWIRL's own 8 GB or so; if the
+  Ollama log shows `llama-server process has terminated: signal: killed`,
+  Docker has too little memory (see `/swirl:install`).
+- An AI summary takes minutes, not seconds. The Assistant's Quick mode
+  works; Thoughtful mode makes several calls in a row and on CPU one of
+  them usually runs past SWIRL's 90-second limit per model call.
+- Answer quality is that of a small model. For an evaluation that
+  reflects the product, connect a cloud provider or a GPU-backed model.
+- Search-only mode (5.1+) has no local language model at all; AI answers
+  there need a cloud AI provider.
 
 ## Verification checklist
 
-- Answer cites real result URLs (spot-check one citation against the doc).
+- Answer cites real result URLs - they are in
+  `additional_content.sources`, not in the answer text (spot-check one
+  against the doc).
 - A question with no answer in the sources yields "not found in sources",
   not a hallucination.
 - Latency acceptable (cloud: seconds; local 70B-class: a minute+ - set

@@ -2,7 +2,7 @@
 name: migrate
 description: |
   Migrate or upgrade a SWIRL deployment: Community to Enterprise, version
-  upgrades (including 4.x to 5.0), moving the database to external
+  upgrades (4.x to 5.0, 5.0 to 5.1), moving the database to external
   PostgreSQL, and air-gapped hosts - with backup doctrine, preflight
   gates, and verification. Guides the user, or executes with granted
   access. /swirl:migrate [from -> to]
@@ -14,7 +14,7 @@ user_invocable: true
 Establish the shape first:
 
 1. **Community → Enterprise** - new stack, carry the configuration over.
-2. **Version upgrade** - same edition, newer release (4.x → 5.0 detailed below).
+2. **Version upgrade** - same edition, newer release (4.x → 5.0 and 5.0 → 5.1 detailed below).
 3. **Database move** - local Postgres container → external/managed PostgreSQL.
 
 A structural advantage to lean on: SWIRL is federated - there is no search
@@ -205,6 +205,105 @@ tar czf /app/backups/app-pre-<ver>-<date>.tar.gz --exclude=/app/backups --exclud
   systemd unit) - do not guess compose service names for a targeted
   restart.
 
+## 5.0.x → 5.1.0.0 specifics
+
+Most deployments need no change, and the phase sequence above applies
+unchanged. The full list is under "Upgrading to 5.1" in the Enterprise
+release notes at https://docs.swirlaiconnect.com - read it before the
+preflight gate. What most often matters:
+
+- **Release artifact**: the compose bundle tag follows the 5.0 pattern
+  (`v5_1_0_0`, extracting to `docker-compose-5_1_0_0/`). Confirm the tag
+  exists on https://github.com/swirlai/docker-compose/tags before writing
+  it into instructions.
+- **Migrations**: 5.1 adds Django migrations, applied by the init
+  container at first start. The rule from 5.0 holds: the old version must
+  never run against a migrated database, and an app rollback needs the
+  database backup restored too.
+- **`.env`**: 5.1 adds keys with working defaults; rebuild from the new
+  `env.example` as for 5.0 and carry values over with the same quoting
+  check. At first start the bundle removes group and other access from
+  `.env`. An existing installation keeps its `SECRET_KEY`; SWIRL logs a
+  warning while it is the shipped one, and setting a new one signs every
+  user out once.
+- **Network exposure (compose)**: port 8000 behind Nginx and the MCP port
+  are published on 127.0.0.1 by default. To keep either reachable from
+  other hosts, set `SWIRL_PUBLISH_ADDRESS` or `SWIRL_MCP_PUBLISH_ADDRESS`
+  to `0.0.0.0`. The `swirl_nginx_reloader` container is removed; Nginx
+  reloads itself on certificate renewal. A container of the customer's
+  own that calls Nginx or the MCP server by container name must also join
+  `swirl_edge_network`.
+- **Behind a reverse proxy or ingress**: set `SWIRL_TRUSTED_PROXY_COUNT`
+  (usually 1), or every sign-in appears to come from the proxy.
+- **Sign-in**: an existing staff or superuser account is refused at its
+  first SSO sign-in until a superuser allows the link from the Users
+  admin; ordinary accounts bind automatically. **Before upgrading, make
+  sure at least one superuser can sign in with a password** - if every
+  superuser signs in by SSO, nobody is left to allow the links. A Microsoft Authenticator
+  whose URLs use `common`, `organizations` or `consumers` needs the tenant
+  ID in them, or `MICROSOFT_ALLOW_ANY_TENANT=true`. With `PROTOCOL=https`
+  the cookies are marked Secure; a deployment also reached over http
+  needs `SESSION_COOKIE_SECURE=false` and `CSRF_COOKIE_SECURE=false`.
+- **Providers - check owners before upgrading**: providers that use
+  database, index, vector or file connectors, or internal addresses, run
+  only when owned by a staff or superuser account. Objects saved by users
+  who are not administrators are private by default; what was already
+  shared stays shared. Providers loaded by `load_data` are not affected.
+- **Box**: the dedicated `Box` connector is retired; the preloaded
+  "Files - Box.com" provider uses `RequestsGet`. Inventory any provider
+  still on the old connector during Assess and plan its replacement.
+- **Google Programmable Search**: the upgrade removes nothing, but
+  providers that call `googleapis.com/customsearch` stop working when
+  Google ends that API on January 1, 2027. 5.1 ships Brave Search,
+  You.com, Parallel.ai, Vertex AI Search and Wikipedia providers
+  (inactive) as replacements.
+- **API clients and scripts**: an invalid token is answered with 401 (was
+  403); one query asks one source for at most
+  `SWIRL_MAX_RESULTS_PER_QUERY` results (default 100); an account that
+  posts to the index or cache-ingest APIs must be staff; after changing
+  the MCP account's password run `manage.py ensure_token` again.
+- **Flower** starts only with both `FLOWER_USER` and `FLOWER_PASSWORD`.
+- **Kubernetes**: upgrade the Helm chart to 0.6.0 together with the
+  image; with an earlier chart a 5.1 image does not complete a search.
+  It adds Qdrant, object storage and Ollama (each on by default), two
+  persistent volumes and two more Celery worker deployments - check
+  capacity first (the new pods request 2.75 CPU and 9.5Gi between them).
+  A renderer without cluster access (`helm template`, some GitOps
+  controllers) must be given `SECRET_KEY` and the object storage key pair.
+- **Own Celery commands**: 5.1 adds a `search_orchestrator` queue with
+  its own worker. `swirl.py start` and the SWIRL container start it; a
+  deployment that starts workers with its own commands must add one, or
+  set `SWIRL_ORCHESTRATOR_CONCURRENCY=0`.
+- **Semantic Cache eviction**: new nightly task at 03:15 that removes
+  cached documents whose stored body is past
+  `SWIRL_STORAGE_EXPIRATION_DAYS` (default 90); pinned documents are
+  exempt. `SWIRL_CACHE_EVICTION_ENABLED=False` switches it off, and also
+  stops SWIRL from hiding expired hits. Tell the customer before the
+  first night if they expect old cache content to stay.
+- **Scheduled task times** (02:30 and 03:15) are in `CELERY_TIMEZONE`,
+  default America/New_York - set it if the nightly window matters.
+- **Search-only mode**: an upgraded installation keeps its full stack
+  until `SWIRL_SEARCH_ONLY` is added to `.env`; only a new compose
+  installation ships with `auto`. See `/swirl:install`.
+- **SWIRL shown in a frame**: 5.1 refuses to be framed, including by
+  pages on its own address. A deployment embedded in another site needs
+  `CSP_FRAME_ANCESTORS` in `.env` (`self` and/or the origins that may,
+  separated by spaces).
+- **Nightly improvement task**: new at 02:30; it writes recommendations
+  and changes nothing by itself. `SWIRL_IMPROVEMENT_PIPELINE_ENABLED=false`
+  switches it off.
+- **Backups (compose)**: take a new backup with `scripts/backup.sh` after
+  upgrading - a backup attempted with the 5.0 bundle's script did not
+  complete. Take the pre-upgrade backup with the doctrine above, not with
+  the 5.0 script alone.
+- **Default administrator password**: superusers see a warning in the
+  admin while any superuser still uses the shipped password. Change it
+  with `python swirl.py adminpw <username> <new password>` (have the user
+  type the value), or set `SWIRL_ADMIN_PASSWORD` for a container
+  deployment.
+- **Seed and restart** as for 5.0 (`load_data`, `reload_ai_prompts`,
+  `load_branding`), then a full-stack restart.
+
 ## Database move: local container → external PostgreSQL
 
 Do this before the app upgrade. Match the major version (the bundles pin
@@ -292,7 +391,7 @@ client commands via the `postgres:16` image already on the host.
 
 1. **Inventory the current deployment.** List SearchProviders:
    ```bash
-   curl -s http://localhost:8000/swirl/searchproviders/ \
+   curl -s http://localhost:8000/api/swirl/searchproviders/ \
      -H "Authorization: Token <api-key>"
    ```
    Note which are customized (non-seed) - those are what you migrate.
@@ -304,7 +403,8 @@ client commands via the `postgres:16` image already on the host.
    (https://github.com/swirlai/docker-compose) and `<license-json>`.
 3. **Carry providers over.** For each customized provider: GET it from
    Community, strip `id`, `owner`, and date fields, POST it to the
-   Enterprise endpoint. Credentials are write-only - the export will not
+   Enterprise endpoint (a provider POST needs username and password
+   sign-in, `curl -u`; an API token is refused for it). Credentials are write-only - the export will not
    contain usable secrets; the user must re-enter each `<api-key>` /
    connection string. Never ask them to paste secrets into chat - have
    them edit the JSON file or the admin UI directly.

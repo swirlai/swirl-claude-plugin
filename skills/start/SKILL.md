@@ -43,8 +43,16 @@ Before recommending anything, establish the facts - do not assume:
 
 - Is SWIRL running? `curl -s <base-url>/swirl/sapi/branding/` (default base
   url `http://localhost:8000`). A JSON response means it's up.
-- Community or Enterprise? Enterprise features (SWIRL Assistant chat,
-  Semantic Cache, M365/Box/Google connectors with OAuth2) require a license.
+- Are the workers up too? `curl -s <base-url>/swirl/health/celery/` (no
+  sign-in needed) - the branding check only shows the web process.
+- Community or Enterprise, and which version? Enterprise features (SWIRL
+  Assistant chat, Semantic Cache, M365/Box/Google connectors with OAuth2)
+  require a license. The branding answer carries neither; run any `qs=`
+  search (see `/swirl:provider`, Step 4) and read the first entry of
+  `messages` in the response - it is a banner naming edition and version.
+- What is configured now? With a token,
+  `curl -s <base-url>/api/swirl/searchproviders/ -H "Authorization: Token <api-key>"`
+  returns every provider; read `name`, `active`, `default` and `tags`.
 - What sources do they need? Ask for the top 2–3 first; wiring one provider
   end-to-end beats half-configuring ten.
 
@@ -53,7 +61,13 @@ Before recommending anything, establish the facts - do not assume:
 - Never print API keys, tokens, client secrets, or license JSON. Use
   placeholders: `<api-key>`, `<client-secret>`, `<license-json>`.
 - SWIRL's API is mounted under both `/swirl/...` and `/api/swirl/...` - the
-  same views. Either prefix works with curl.
+  same views. Which prefix to use depends on how the request signs in:
+  an API token (`Authorization: Token <api-key>`) is only read under
+  `/api/swirl/...`; username and password (`curl -u <user>:<password>`)
+  work under either. A token sent to `/swirl/...` gets 403.
+- Use `qs=` for a search that returns its results in the same response.
+  `q=` creates the search and answers with a redirect to a results page,
+  which is for browsers.
 - Documentation: https://docs.swirlaiconnect.com - link to it for anything
   beyond these skills' scope.
 - Verify every change against the live system (a real search that returns

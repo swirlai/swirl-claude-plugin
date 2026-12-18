@@ -19,7 +19,7 @@ trace in a log; find the trace before proposing a fix.
 | Evidence | Location |
 |---|---|
 | Django/API errors, auth failures | `logs/django.log` (local) / `docker compose logs swirl` |
-| Connector execution, per-provider errors | celery worker logs (`logs/celery-worker*.log` or the worker container) |
+| Connector execution, per-provider errors | celery worker logs (`logs/celery-*.log`, e.g. `celery-search-worker.log`, `celery-pagefetch-worker.log`, or the worker container) |
 | What the browser actually loaded | DevTools network tab; the served bundle, not source |
 | What's actually running | `docker compose ps`, image tags, migration state (`python manage.py showmigrations | grep '\[ \]'`) |
 | Liveness | `curl -s <base-url>/swirl/sapi/branding/` |
@@ -28,11 +28,20 @@ trace in a log; find the trace before proposing a fix.
 
 **All searches return nothing / error immediately**
 - HTTP 402 in django.log → license missing or invalid (Enterprise).
-- HTTP 401/403 → token wrong or expired; session vs `Authorization: Token
-  <api-key>` mismatch.
+- HTTP 401 → token wrong or no longer valid (a password change or a
+  sign-out ends it).
+- HTTP 403 with an empty body on a token request → the request went to
+  `/swirl/...`; tokens are only read under `/api/swirl/...`.
+- HTTP 403 "CSRF Failed" on a token POST → that endpoint takes username
+  and password sign-in for writes (SearchProviders, for one); use
+  `curl -u` or the admin UI.
 - Unapplied migrations after an upgrade break in surprising ways (e.g. the
   authenticator list coming back empty). `python manage.py migrate` first,
   ask questions later.
+
+**Search answers HTTP 400 naming `providers=`** (SWIRL 5.1+)
+- The `providers` value matched no active SearchProvider. Check the id,
+  name or tag, and that the provider is active and visible to this user.
 
 **One provider returns nothing**
 - Celery worker log shows the actual request and the source's actual
@@ -51,9 +60,26 @@ trace in a log; find the trace before proposing a fix.
   not a settings-file entry - see `/swirl:rag` to inspect or change it.
 
 **RAG answer missing or wrong**
-- `ai_summary` is asynchronous - poll longer before declaring failure
-  (local models: 60–90s cold).
+- A `qs=...&do_rag=true` request waits for the answer and returns it as
+  `ai_summary` in the same response - allow enough time before declaring
+  failure (local models on CPU: minutes).
 - AI provider inactive / wrong role / token limit exceeded → django.log.
+- Galaxy says it "was unable to generate a response from the available
+  search results" within a second or two → usually the AI provider, not
+  the results. Look for `RAG_LLM_CALL_FAILED` across the logs
+  (`grep RAG_ logs/*.log` - API requests log to django.log, Galaxy and
+  the Assistant to `celery-interactive-worker.log`). On that same line:
+  `LLM Provider NOT provided` = the model name lacks its provider prefix
+  (e.g. `ollama/`); `signal: killed` = the local model ran out of memory;
+  `Read timed out` = the model is too slow for the 90-second limit (the
+  same words elsewhere in the worker logs are ordinary source timeouts).
+  All three are covered in `/swirl:rag`.
+- `RAG_NO_RELEVANT_RESULTS` in the same logs → no result scored above
+  the RAG threshold, so nothing was sent to the model. The AI provider
+  is fine; widen the sources or rephrase the question.
+- No Assistant, and the Ollama providers are inactive (5.1+) → the
+  installation is in search-only mode. `/swirl/health/celery/` reports
+  `"search_only": true`. See `/swirl:install` to change it.
 - Bad answers with good sources → retrieval scope problem; fix the search
   before touching prompts.
 
@@ -62,7 +88,24 @@ trace in a log; find the trace before proposing a fix.
   unquoted value in `.env` (usually the license; it is sourced as shell).
 - `password authentication failed` in the init container on a "fresh"
   install → stale named Docker volume reused old DB init.
+- After a 5.1 upgrade: a staff or superuser account refused at SSO
+  sign-in, a Microsoft sign-in refused for its tenant setting, Flower not
+  starting, or port 8000 / the MCP port no longer reachable from other
+  hosts are all expected changes with a documented setting - see the
+  5.0 → 5.1 section of `/swirl:migrate`.
 - Full upgrade symptom catalog and phase discipline: `/swirl:migrate`.
+
+**Cached documents are gone, or cache hits stopped appearing** (5.1+)
+- Expected after the stored body passes its lifetime
+  (`SWIRL_STORAGE_EXPIRATION_DAYS`, default 90): a nightly task at 03:15
+  (`CELERY_TIMEZONE`, default America/New_York) removes them, up to
+  `SWIRL_CACHE_EVICTION_BATCH` a night. Pinned documents are exempt.
+  `SWIRL_CACHE_EVICTION_ENABLED=False` switches it off, and also stops
+  SWIRL from hiding hits whose stored body has already expired.
+
+**A link SWIRL generates has no port** ("Forgot Password?", an OAuth
+callback) on an install reached at `host:8000` without a proxy
+- `SWIRL_PORT` is not set; see the port note in `/swirl:install`.
 
 **UI looks stale after an upgrade**
 - Hard refresh (Cmd-Shift-R) - the Galaxy bundle is aggressively cached.
@@ -71,7 +114,8 @@ trace in a log; find the trace before proposing a fix.
 ## Fix protocol
 
 1. Reproduce with the narrowest command (usually one curl).
-2. Read the specific log at the failure timestamp.
+2. Read the specific log at the failure timestamp. Log times are in the
+   server's configured time zone, which may not be the machine's.
 3. Change one thing.
 4. Restart correctly if needed: the whole stack (`python swirl.py restart`
    or `docker compose restart`), never an individual worker - Celery and
@@ -91,8 +135,9 @@ immediately:
 
 - **Title**: symptom + component ("Elastic provider returns 0 results
   after 5.0 upgrade"), not "search broken".
-- **Environment**: edition (Community/Enterprise), SWIRL version (from
-  `/swirl/sapi/branding/` or the image tag), deployment type (Docker
+- **Environment**: edition (Community/Enterprise), SWIRL version (the
+  first `messages` entry of any `qs=` search response, or the image tag),
+  deployment type (Docker
   Compose / Kubernetes / local), OS.
 - **Reproduction**: the narrowest command that shows the problem (usually
   one curl), plus expected vs actual.
