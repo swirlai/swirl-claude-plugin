@@ -28,8 +28,13 @@ trace in a log; find the trace before proposing a fix.
 
 **All searches return nothing / error immediately**
 - HTTP 402 in django.log → license missing or invalid (Enterprise).
-- HTTP 401/403 → token wrong or expired; session vs `Authorization: Token
-  <api-key>` mismatch.
+- HTTP 401 → token wrong or no longer valid (a password change or a
+  sign-out ends it).
+- HTTP 403 with an empty body on a token request → the request went to
+  `/swirl/...`; tokens are only read under `/api/swirl/...`.
+- HTTP 403 "CSRF Failed" on a token POST → that endpoint takes username
+  and password sign-in for writes (SearchProviders, for one); use
+  `curl -u` or the admin UI.
 - Unapplied migrations after an upgrade break in surprising ways (e.g. the
   authenticator list coming back empty). `python manage.py migrate` first,
   ask questions later.
@@ -55,8 +60,9 @@ trace in a log; find the trace before proposing a fix.
   not a settings-file entry - see `/swirl:rag` to inspect or change it.
 
 **RAG answer missing or wrong**
-- `ai_summary` is asynchronous - poll longer before declaring failure
-  (local models: 60–90s cold).
+- A `qs=...&do_rag=true` request waits for the answer and returns it as
+  `ai_summary` in the same response - allow enough time before declaring
+  failure (local models on CPU: minutes).
 - AI provider inactive / wrong role / token limit exceeded → django.log.
 - Bad answers with good sources → retrieval scope problem; fix the search
   before touching prompts.

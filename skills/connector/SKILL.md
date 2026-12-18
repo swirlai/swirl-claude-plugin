@@ -55,7 +55,7 @@ with the query interpolated safely, map rows, always close in `finally`).
    the empty-results case, the error case, and a full page.
 2. Create a SearchProvider using the new connector and run a live query:
    ```bash
-   curl -s "http://localhost:8000/swirl/search/?q=<test-term>&providers=<name>" \
+   curl -s "http://localhost:8000/api/swirl/search/?qs=<test-term>&providers=<name>" \
      -H "Authorization: Token <api-key>"
    ```
 3. Watch the celery worker log during the search - that's where connector

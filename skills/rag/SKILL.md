@@ -29,7 +29,7 @@ chain - so token cost stays flat as sources grow.
 ## AI provider model (Enterprise)
 
 AI providers are configured objects (admin UI → AI Providers, or
-`/swirl/aiproviders/` API) with:
+`/api/swirl/aiproviders/` API with a token) with:
 
 - `api_key` - never print it; placeholder `<api-key>`.
 - `model` - e.g. `gpt-4o`, `claude-sonnet-5`, a local Ollama model tag.
@@ -63,11 +63,12 @@ runtime behavior change - flag it as such.
 4. Test end-to-end with a question whose answer you can verify in the
    sources:
    ```bash
-   curl -s "http://localhost:8000/swirl/sapi/search/?q=<question>&do_rag=true" \
+   curl -s "http://localhost:8000/api/swirl/sapi/search/?qs=<question>&do_rag=true" \
      -H "Authorization: Token <api-key>"
    ```
-   The `ai_summary` arrives asynchronously - poll the result; local models
-   can take 60–90s on a cold load.
+   The request waits for the answer and returns it as `ai_summary` in the
+   same response, next to `results` - give curl a generous `-m` timeout.
+   A cloud model takes seconds; a local model on CPU can take minutes.
 
 ## Ranking models: cross-encoder and embeddings (Enterprise)
 
@@ -112,8 +113,11 @@ slower, that's the trade the user chose; say so rather than debugging it.
 - **Prompts**: system/RAG prompts are configurable per deployment (and
   overridable per model family). Keep the grounding instruction - "answer
   only from the provided sources, cite them" - intact in any custom prompt.
-- **Timeouts**: slow local models need the RAG poll timeout raised, not the
-  prompt shortened.
+- **Timeouts**: slow local models need the timeouts raised, not the
+  prompt shortened. SWIRL gives each model call 90 seconds by default; a
+  CPU-only local model can exceed that on longer prompts, and the
+  Assistant's Thoughtful mode makes several calls in a row. For MCP
+  clients see `SWIRL_MCP_RAG_POLL_TIMEOUT` in `/swirl:mcp`.
 
 ## Verification checklist
 

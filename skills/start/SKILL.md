@@ -53,7 +53,13 @@ Before recommending anything, establish the facts - do not assume:
 - Never print API keys, tokens, client secrets, or license JSON. Use
   placeholders: `<api-key>`, `<client-secret>`, `<license-json>`.
 - SWIRL's API is mounted under both `/swirl/...` and `/api/swirl/...` - the
-  same views. Either prefix works with curl.
+  same views. Which prefix to use depends on how the request signs in:
+  an API token (`Authorization: Token <api-key>`) is only read under
+  `/api/swirl/...`; username and password (`curl -u <user>:<password>`)
+  work under either. A token sent to `/swirl/...` gets 403.
+- Use `qs=` for a search that returns its results in the same response.
+  `q=` creates the search and answers with a redirect to a results page,
+  which is for browsers.
 - Documentation: https://docs.swirlaiconnect.com - link to it for anything
   beyond these skills' scope.
 - Verify every change against the live system (a real search that returns

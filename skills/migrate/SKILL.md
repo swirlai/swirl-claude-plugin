@@ -363,7 +363,7 @@ client commands via the `postgres:16` image already on the host.
 
 1. **Inventory the current deployment.** List SearchProviders:
    ```bash
-   curl -s http://localhost:8000/swirl/searchproviders/ \
+   curl -s http://localhost:8000/api/swirl/searchproviders/ \
      -H "Authorization: Token <api-key>"
    ```
    Note which are customized (non-seed) - those are what you migrate.
