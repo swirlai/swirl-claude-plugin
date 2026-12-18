@@ -237,7 +237,9 @@ preflight gate. What most often matters:
   (usually 1), or every sign-in appears to come from the proxy.
 - **Sign-in**: an existing staff or superuser account is refused at its
   first SSO sign-in until a superuser allows the link from the Users
-  admin; ordinary accounts bind automatically. A Microsoft Authenticator
+  admin; ordinary accounts bind automatically. **Before upgrading, make
+  sure at least one superuser can sign in with a password** - if every
+  superuser signs in by SSO, nobody is left to allow the links. A Microsoft Authenticator
   whose URLs use `common`, `organizations` or `consumers` needs the tenant
   ID in them, or `MICROSOFT_ALLOW_ANY_TENANT=true`. With `PROTOCOL=https`
   the cookies are marked Secure; a deployment also reached over http
@@ -261,6 +263,32 @@ preflight gate. What most often matters:
   posts to the index or cache-ingest APIs must be staff; after changing
   the MCP account's password run `manage.py ensure_token` again.
 - **Flower** starts only with both `FLOWER_USER` and `FLOWER_PASSWORD`.
+- **Kubernetes**: upgrade the Helm chart to 0.6.0 together with the
+  image; with an earlier chart a 5.1 image does not complete a search.
+  It adds Qdrant, object storage and Ollama (each on by default), two
+  persistent volumes and two more Celery worker deployments - check
+  capacity first (the new pods request 2.75 CPU and 9.5Gi between them).
+  A renderer without cluster access (`helm template`, some GitOps
+  controllers) must be given `SECRET_KEY` and the object storage key pair.
+- **Own Celery commands**: 5.1 adds a `search_orchestrator` queue with
+  its own worker. `swirl.py start` and the SWIRL container start it; a
+  deployment that starts workers with its own commands must add one, or
+  set `SWIRL_ORCHESTRATOR_CONCURRENCY=0`.
+- **Semantic Cache eviction**: new nightly task at 03:15 that removes
+  cached documents whose stored body is past
+  `SWIRL_STORAGE_EXPIRATION_DAYS` (default 90); pinned documents are
+  exempt. `SWIRL_CACHE_EVICTION_ENABLED=False` switches it off, and also
+  stops SWIRL from hiding expired hits. Tell the customer before the
+  first night if they expect old cache content to stay.
+- **Scheduled task times** (02:30 and 03:15) are in `CELERY_TIMEZONE`,
+  default America/New_York - set it if the nightly window matters.
+- **Search-only mode**: an upgraded installation keeps its full stack
+  until `SWIRL_SEARCH_ONLY` is added to `.env`; only a new compose
+  installation ships with `auto`. See `/swirl:install`.
+- **SWIRL shown in a frame**: 5.1 refuses to be framed, including by
+  pages on its own address. A deployment embedded in another site needs
+  `CSP_FRAME_ANCESTORS` in `.env` (`self` and/or the origins that may,
+  separated by spaces).
 - **Nightly improvement task**: new at 02:30; it writes recommendations
   and changes nothing by itself. `SWIRL_IMPROVEMENT_PIPELINE_ENABLED=false`
   switches it off.
@@ -375,7 +403,8 @@ client commands via the `postgres:16` image already on the host.
    (https://github.com/swirlai/docker-compose) and `<license-json>`.
 3. **Carry providers over.** For each customized provider: GET it from
    Community, strip `id`, `owner`, and date fields, POST it to the
-   Enterprise endpoint. Credentials are write-only - the export will not
+   Enterprise endpoint (a provider POST needs username and password
+   sign-in, `curl -u`; an API token is refused for it). Credentials are write-only - the export will not
    contain usable secrets; the user must re-enter each `<api-key>` /
    connection string. Never ask them to paste secrets into chat - have
    them edit the JSON file or the admin UI directly.

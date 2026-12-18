@@ -56,7 +56,12 @@ runtime behavior change - flag it as such.
    `localhost`). Note: some client libraries require the `api_key` field to
    be non-empty even for local Ollama - use any placeholder string.
 2. Create/activate the provider with role `rag` and confirm it's the
-   default for that role.
+   default for that role. For the Assistant it also needs the `chat` role.
+   **Bundled Ollama, check the model name first:** the preloaded
+   "Ollama (LLama, Qwen, DeepSeek etc.)" row ships with the model written
+   as `llama3.1:8b`. Change it to `ollama/llama3.1:8b` before activating
+   it; without the `ollama/` prefix every call fails at once and the log
+   says `LLM Provider NOT provided`.
 3. Verify model + token limit compatibility: the configured context limit
    must exceed SWIRL's RAG passage budget plus prompt overhead, or answers
    silently truncate.
@@ -118,6 +123,23 @@ slower, that's the trade the user chose; say so rather than debugging it.
   CPU-only local model can exceed that on longer prompts, and the
   Assistant's Thoughtful mode makes several calls in a row. For MCP
   clients see `SWIRL_MCP_RAG_POLL_TIMEOUT` in `/swirl:mcp`.
+
+## What the bundled local model can and cannot do
+
+The compose stack's Ollama sidecar runs `llama3.1:8b` on CPU unless the
+host gives the container a GPU. Set expectations before the user judges
+SWIRL by it:
+
+- It needs about 5 GB of memory on top of SWIRL's own 8 GB or so; if the
+  Ollama log shows `llama-server process has terminated: signal: killed`,
+  Docker has too little memory (see `/swirl:install`).
+- An AI summary takes minutes, not seconds. The Assistant's Quick mode
+  works; Thoughtful mode makes several calls in a row and on CPU one of
+  them usually runs past SWIRL's 90-second limit per model call.
+- Answer quality is that of a small model. For an evaluation that
+  reflects the product, connect a cloud provider or a GPU-backed model.
+- Search-only mode (5.1+) has no local language model at all; AI answers
+  there need a cloud AI provider.
 
 ## Verification checklist
 

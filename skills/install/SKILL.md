@@ -54,10 +54,54 @@ and watch first-run setup with `docker compose logs -f swirl-init`.
 Login is `admin` with the `ADMIN_PASSWORD` value from `.env` - unlike
 Community, Enterprise has no default password.
 
+Before the Enterprise pull, set expectations and check three things in
+`.env`:
+
+- **Size and memory.** The first pull is large (the Ollama image alone is
+  about 9 GB) and can take an hour or more on an ordinary connection. For
+  the full stack give Docker 16 GB of memory or more: the SWIRL container
+  uses about 8 GB by itself and the bundled local model about 5 GB more.
+  With less, searches work but AI answers fail when the model cannot
+  load. On a laptop, uncomment the lower worker counts in the
+  "MACOS SPECIFIC" block of `env.example`
+  (`SWIRL_SEARCH_CONCURRENCY=5` and the three lines with it).
+- **Search-only mode (5.1+).** No local language model, no Ollama
+  container, no SWIRL Assistant; federated search, ranking,
+  de-duplication and version clustering all work. `SWIRL_SEARCH_ONLY` in
+  `.env`: `auto` (what a new bundle ships with) turns it on when the
+  license carries neither the Assistant nor the Semantic Cache; `True` /
+  `False` force it. When running `docker compose up` by hand in this
+  mode, set `COMPOSE_PROFILES="search-only,db,setup"` (Docker Compose
+  2.20.2 or later). To go back to the full stack: set it to `False`,
+  restart, then
+  `docker compose exec swirl python manage.py search_only_sync --restore`.
+- **Port, when there is no reverse proxy.** SWIRL builds its own address
+  (links such as "Forgot Password?", OAuth callbacks) from `PROTOCOL`,
+  `SWIRL_FQDN` and `SWIRL_PORT`. On a quick-start install reached at
+  `http://localhost:8000`, set `SWIRL_PORT="8000"` in `.env`, or those
+  addresses come out without the port. Leave it commented out when
+  `USE_NGINX=true` or another proxy is in front on a standard port.
+
 Either way, wait for the stack: the `swirl` container logs show the init
 sequence (migrations, seed data) before Django starts - 
 `docker compose logs -f swirl` until the server accepts connections. UI at
 `http://localhost:8000/galaxy/`.
+
+## Kubernetes (Enterprise)
+
+SWIRL 5.1 needs Helm chart 0.6.0 or later: it is the first chart that
+deploys everything SWIRL 5 uses (Qdrant, object storage and Ollama, each
+on by default, plus the extra Celery workers). With an earlier chart a
+5.1 image does not complete a search. Check cluster capacity first - 
+with default values the new pods request 2.75 CPU and 9.5Gi of memory
+between them, with two new persistent volumes (10Gi and 20Gi). A
+search-only installation can set `ollama.enabled: false`. A tool that
+renders the chart without access to the cluster (`helm template`, some
+GitOps controllers) must be given `SECRET_KEY` and the object storage key
+pair in `swirl.secret.envSecrets`, or it generates new ones at every
+render. Follow the Kubernetes Deployment guide at
+https://docs.swirlaiconnect.com and the chart's README; do not improvise
+chart values from memory.
 
 ## Path B - local (non-Docker) install
 
@@ -89,6 +133,9 @@ never individual workers; Celery and Daphne must restart together.
    (e.g. an arXiv or web search provider) and confirm ranked results render.
 3. Check `logs/django.log` and the celery worker logs for stack traces even
    if the UI looks fine - connector errors are logged, not always surfaced.
+4. AI answers are a separate step: a new Enterprise installation has no
+   active AI provider for answers, so "Generate AI Response" and the
+   Assistant do nothing useful until one is set up - go to `/swirl:rag`.
 
 ## Common install failures
 
@@ -97,6 +144,8 @@ never individual workers; Celery and Daphne must restart together.
 | Port 8000 in use | Another stack running; stop it or change the published port. |
 | Init container loops | Database not ready or stale volume; `docker compose down -v` for a truly clean start (destroys data - confirm first). |
 | UI loads, all searches fail | Migrations unapplied or license invalid (Enterprise → HTTP 402). Run `python manage.py migrate`; check the license. |
+| Search works, AI answers fail | No active AI provider yet, or the local model could not load for lack of memory (Ollama log: `llama-server process has terminated: signal: killed`). See `/swirl:rag`. |
+| "Forgot Password?" on the sign-in page goes nowhere | Quick-start install without `SWIRL_PORT` set; see the port note above. |
 | Blank provider list | Seed step skipped; run `python swirl.py load_data` (local) or check init logs (Docker). |
 
 Never run destructive resets (`down -v`, DB drops) without telling the user

@@ -64,6 +64,16 @@ trace in a log; find the trace before proposing a fix.
   `ai_summary` in the same response - allow enough time before declaring
   failure (local models on CPU: minutes).
 - AI provider inactive / wrong role / token limit exceeded → django.log.
+- Galaxy says it "was unable to generate a response from the available
+  search results" within a second or two → usually the AI provider, not
+  the results. Look for `RAG_LLM_CALL_FAILED` in django.log:
+  `LLM Provider NOT provided` = the model name lacks its provider prefix
+  (e.g. `ollama/`); `signal: killed` = the local model ran out of memory;
+  `Read timed out` = the model is too slow for the 90-second limit. All
+  three are covered in `/swirl:rag`.
+- No Assistant, and the Ollama providers are inactive (5.1+) → the
+  installation is in search-only mode. `/swirl/health/celery/` reports
+  `"search_only": true`. See `/swirl:install` to change it.
 - Bad answers with good sources → retrieval scope problem; fix the search
   before touching prompts.
 
@@ -78,6 +88,18 @@ trace in a log; find the trace before proposing a fix.
   hosts are all expected changes with a documented setting - see the
   5.0 → 5.1 section of `/swirl:migrate`.
 - Full upgrade symptom catalog and phase discipline: `/swirl:migrate`.
+
+**Cached documents are gone, or cache hits stopped appearing** (5.1+)
+- Expected after the stored body passes its lifetime
+  (`SWIRL_STORAGE_EXPIRATION_DAYS`, default 90): a nightly task at 03:15
+  (`CELERY_TIMEZONE`, default America/New_York) removes them, up to
+  `SWIRL_CACHE_EVICTION_BATCH` a night. Pinned documents are exempt.
+  `SWIRL_CACHE_EVICTION_ENABLED=False` switches it off, and also stops
+  SWIRL from hiding hits whose stored body has already expired.
+
+**A link SWIRL generates has no port** ("Forgot Password?", an OAuth
+callback) on an install reached at `host:8000` without a proxy
+- `SWIRL_PORT` is not set; see the port note in `/swirl:install`.
 
 **UI looks stale after an upgrade**
 - Hard refresh (Cmd-Shift-R) - the Galaxy bundle is aggressively cached.
