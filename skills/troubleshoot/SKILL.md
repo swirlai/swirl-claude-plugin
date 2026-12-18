@@ -66,11 +66,17 @@ trace in a log; find the trace before proposing a fix.
 - AI provider inactive / wrong role / token limit exceeded → django.log.
 - Galaxy says it "was unable to generate a response from the available
   search results" within a second or two → usually the AI provider, not
-  the results. Look for `RAG_LLM_CALL_FAILED` in django.log:
+  the results. Look for `RAG_LLM_CALL_FAILED` across the logs
+  (`grep RAG_ logs/*.log` - API requests log to django.log, Galaxy and
+  the Assistant to `celery-interactive-worker.log`). On that same line:
   `LLM Provider NOT provided` = the model name lacks its provider prefix
   (e.g. `ollama/`); `signal: killed` = the local model ran out of memory;
-  `Read timed out` = the model is too slow for the 90-second limit. All
-  three are covered in `/swirl:rag`.
+  `Read timed out` = the model is too slow for the 90-second limit (the
+  same words elsewhere in the worker logs are ordinary source timeouts).
+  All three are covered in `/swirl:rag`.
+- `RAG_NO_RELEVANT_RESULTS` in the same logs → no result scored above
+  the RAG threshold, so nothing was sent to the model. The AI provider
+  is fine; widen the sources or rephrase the question.
 - No Assistant, and the Ollama providers are inactive (5.1+) → the
   installation is in search-only mode. `/swirl/health/celery/` reports
   `"search_only": true`. See `/swirl:install` to change it.
@@ -108,7 +114,8 @@ callback) on an install reached at `host:8000` without a proxy
 ## Fix protocol
 
 1. Reproduce with the narrowest command (usually one curl).
-2. Read the specific log at the failure timestamp.
+2. Read the specific log at the failure timestamp. Log times are in the
+   server's configured time zone, which may not be the machine's.
 3. Change one thing.
 4. Restart correctly if needed: the whole stack (`python swirl.py restart`
    or `docker compose restart`), never an individual worker - Celery and
@@ -128,8 +135,9 @@ immediately:
 
 - **Title**: symptom + component ("Elastic provider returns 0 results
   after 5.0 upgrade"), not "search broken".
-- **Environment**: edition (Community/Enterprise), SWIRL version (from
-  `/swirl/sapi/branding/` or the image tag), deployment type (Docker
+- **Environment**: edition (Community/Enterprise), SWIRL version (the
+  first `messages` entry of any `qs=` search response, or the image tag),
+  deployment type (Docker
   Compose / Kubernetes / local), OS.
 - **Reproduction**: the narrowest command that shows the problem (usually
   one curl), plus expected vs actual.

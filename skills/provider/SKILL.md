@@ -67,7 +67,24 @@ Core fields:
 ```
 
 - `query_template` interpolates `{url}` and `{query_string}`; SQL connectors
-  interpolate into the query text instead.
+  interpolate into the query text instead. If the API's URL already has
+  parameters, keep them in `url` and continue with `&`:
+  `"{url}&<param>={query_string}"`.
+- `response_mappings` example for a nested response:
+  `FOUND=query.searchinfo.totalhits,RESULTS=query.search`.
+- A result with no URL field of its own: build one from another field
+  with a quoted template, e.g.
+  `url='https://en.wikipedia.org/?curid={pageid}'`.
+- `http_request_headers` (a JSON object) for sources that want a header
+  such as `User-Agent`.
+- `default`: `true` puts the provider in every search that does not name
+  its sources; `false` means it runs only when asked for by `providers=`
+  or a tag.
+- Quickest start: GET an existing provider that uses the same connector
+  (`/api/swirl/searchproviders/<id>/`) and copy its shape; fields this
+  skill does not mention (`query_processors`, `result_processors`,
+  `query_mappings`, `page_fetch_config_json`) can keep the values that
+  provider has.
 - `response_mappings` says where the response holds the hit count
   (`FOUND=`) and the list of results (`RESULTS=`), as JSON paths - set it
   when the list is not at the top level of the response.
@@ -77,8 +94,8 @@ Core fields:
   fetch one raw response from the source first and map from reality, not
   from API docs.
 - `credentials` formats vary by connector (e.g. `bearer=<api-key>`,
-  `X-Api-Key=<api-key>` header form, DB connection strings). Never print
-  real values back to the user.
+  `X-Api-Key=<api-key>` header form, DB connection strings); leave it
+  empty for a public source. Never print real values back to the user.
 - `tags` let users scope searches (`tag:example`) and let agents select
   providers.
 
@@ -95,9 +112,15 @@ curl -s -u <username>:<password> -X POST http://localhost:8000/swirl/searchprovi
   -d @provider.json
 ```
 
-The answer is the saved provider with its `id`. Never put a real password
-in a file or in the chat; have the user run the command, or use the admin
-UI.
+The answer is the saved provider with its `id` (HTTP 201); a refused one
+answers 400 naming the field. `@provider.json` is read from the shell's
+current directory. Never put a real password in a file or in the chat;
+have the user run the command, or use the admin UI.
+
+Create it as an administrator if others should use it: on 5.1 Enterprise
+a provider saved by a user who is not an administrator is private to that
+user until an administrator shares it, so someone else's Step 4 test
+would not see it.
 
 ## Step 4 - test it (never skip)
 
@@ -115,9 +138,16 @@ tag (or activate the provider) rather than reading it as "no results". If
 only some of the values match, the search runs on those that did.
 
 Confirm: results come back, titles/bodies/urls are populated (not raw JSON
-blobs), dates parse, and relevancy scores look sane. If zero results, check
-the celery worker log for the connector's actual request and the source's
-actual response - the error is almost always visible there.
+blobs; `<em>` tags around matched words are SWIRL's highlighting), dates
+parse, and relevancy scores look sane. The exact request SWIRL sent is in
+the response at `info.<provider name>.query_to_provider`, next to `found`
+and `retrieved`. If zero results, compare that request with what the
+source expects, then check `logs/celery-search-worker.log` for the
+source's actual response - the error is almost always visible there.
+
+On an installation with the Semantic Cache, "Files - SWIRL Cache" is
+part of every restricted search and may return cached copies of the same
+documents; that is expected, not a leak from another source.
 
 ## Gotchas learned the hard way
 

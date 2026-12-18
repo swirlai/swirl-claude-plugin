@@ -31,10 +31,21 @@ chain - so token cost stays flat as sources grow.
 AI providers are configured objects (admin UI → AI Providers, or
 `/api/swirl/aiproviders/` API with a token) with:
 
-- `api_key` - never print it; placeholder `<api-key>`.
+- `api_key` - never print it; placeholder `<api-key>`. An
+  administrator's request to the AI provider API gets the stored
+  configuration back, so **never run a bare curl on it** in a session
+  that is being recorded or shared. List providers with only the safe
+  fields:
+  ```bash
+  curl -s http://localhost:8000/api/swirl/aiproviders/ \
+    -H "Authorization: Token <api-key>" \
+    | python3 -c "import sys,json; [print(p['id'], p['name'], p['model'], p['active'], p['tags'], p['defaults']) for p in json.load(sys.stdin)]"
+  ```
 - `model` - e.g. `gpt-4o`, `claude-sonnet-5`, a local Ollama model tag.
 - `config` - endpoint URL, API version, token limits.
-- `tags` / `defaults` - which provider serves which role by default.
+- `tags` / `defaults` - `tags` are the roles a provider can serve,
+  `defaults` the roles it serves by default. The provider that answers
+  is the active one with `rag` in `defaults`.
 
 Roles (a provider can hold several):
 
@@ -44,6 +55,9 @@ Roles (a provider can hold several):
 | `reader` | Embedding re-ranking of results |
 | `query` | Query understanding/rewriting |
 | `connector` | GenAI-as-a-source providers |
+| `chat` | The SWIRL Assistant |
+| `reranker` | The cross-encoder pass (see ranking models below) |
+| `improvement`, `date_extraction`, `pin_display` | Background helpers, preloaded on a local model (5.1) |
 
 Assume one active default per role. Activating/deactivating a provider is a
 runtime behavior change - flag it as such.
@@ -74,6 +88,10 @@ runtime behavior change - flag it as such.
    The request waits for the answer and returns it as `ai_summary` in the
    same response, next to `results` - give curl a generous `-m` timeout.
    A cloud model takes seconds; a local model on CPU can take minutes.
+   URL-encode the question. Reading the response: the answer text is at
+   `ai_summary[0].body[0]`, the sources it used at
+   `ai_summary[0].additional_content.sources` (`url`, `title`, `quote`);
+   without `do_rag`, `ai_summary` is an empty list.
 
 ## Ranking models: cross-encoder and embeddings (Enterprise)
 
@@ -91,8 +109,7 @@ What to know before touching anything:
   re-ranking (the `reader` role), then a **cross-encoder** that reads
   query and document together. The cross-encoder ships **on by default**
   as the final pass - there is nothing to enable. Confirm it rather than
-  configure it: a result's explain output shows cross-encoder scores per
-  result.
+  configure it: each result's `explain` holds `cross_encoder_score`.
 - The **embedding model is whatever AI Provider holds the `reader` role.**
   The default reader is spaCy: small, CPU-cheap, fine for getting started.
   To use a larger model, activate (or create) a reader-role AI Provider
@@ -143,7 +160,9 @@ SWIRL by it:
 
 ## Verification checklist
 
-- Answer cites real result URLs (spot-check one citation against the doc).
+- Answer cites real result URLs - they are in
+  `additional_content.sources`, not in the answer text (spot-check one
+  against the doc).
 - A question with no answer in the sources yields "not found in sources",
   not a hallucination.
 - Latency acceptable (cloud: seconds; local 70B-class: a minute+ - set

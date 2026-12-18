@@ -43,8 +43,16 @@ Before recommending anything, establish the facts - do not assume:
 
 - Is SWIRL running? `curl -s <base-url>/swirl/sapi/branding/` (default base
   url `http://localhost:8000`). A JSON response means it's up.
-- Community or Enterprise? Enterprise features (SWIRL Assistant chat,
-  Semantic Cache, M365/Box/Google connectors with OAuth2) require a license.
+- Are the workers up too? `curl -s <base-url>/swirl/health/celery/` (no
+  sign-in needed) - the branding check only shows the web process.
+- Community or Enterprise, and which version? Enterprise features (SWIRL
+  Assistant chat, Semantic Cache, M365/Box/Google connectors with OAuth2)
+  require a license. The branding answer carries neither; run any `qs=`
+  search (see `/swirl:provider`, Step 4) and read the first entry of
+  `messages` in the response - it is a banner naming edition and version.
+- What is configured now? With a token,
+  `curl -s <base-url>/api/swirl/searchproviders/ -H "Authorization: Token <api-key>"`
+  returns every provider; read `name`, `active`, `default` and `tags`.
 - What sources do they need? Ask for the top 2–3 first; wiring one provider
   end-to-end beats half-configuring ten.
 
