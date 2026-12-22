@@ -274,6 +274,15 @@ preflight gate. What most often matters:
   its own worker. `swirl.py start` and the SWIRL container start it; a
   deployment that starts workers with its own commands must add one, or
   set `SWIRL_ORCHESTRATOR_CONCURRENCY=0`.
+- **Compose: take the 5.1 bundle, not only the new image version.** The
+  start script in bundles before 5.1 (`scripts/swirl-load.sh`) never
+  started the worker for the `corpus` queue, which indexes documents for
+  the Semantic Cache, so documents saved to the cache waited in the queue
+  and were not indexed. An upgrade that only changes `SWIRL_VERSION` in
+  `.env` keeps the old script and the gap. Replace the bundle files as
+  for 5.0, or, where the customer keeps their own copy of the script,
+  add `celery-corpus-worker` to its `swirl.py start` line and restart.
+  Helm deployments are not affected: the chart starts this worker.
 - **Semantic Cache eviction**: new nightly task at 03:15 that removes
   cached documents whose stored body is past
   `SWIRL_STORAGE_EXPIRATION_DAYS` (default 90); pinned documents are
@@ -365,6 +374,10 @@ client commands via the `postgres:16` image already on the host.
   results from multiple sources.
 - Log gate: zero `ERROR`/`Traceback` in `logs/django.log`; scan
   `docker logs swirl_app` and the init container.
+- Compose, 5.1 and later: the corpus worker is running
+  (`docker exec swirl_app ps -eo args | grep "[Q] corpus"` prints a
+  line). If it prints nothing, the start script is from an older bundle;
+  see the 5.0.x → 5.1.0.0 section.
 - License banner matches expectation (licensee, entitlement lines).
 
 ## Symptom catalog
