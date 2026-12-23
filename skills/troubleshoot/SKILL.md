@@ -23,6 +23,7 @@ trace in a log; find the trace before proposing a fix.
 | What the browser actually loaded | DevTools network tab; the served bundle, not source |
 | What's actually running | `docker compose ps`, image tags, migration state (`python manage.py showmigrations | grep '\[ \]'`) |
 | Liveness | `curl -s <base-url>/swirl/sapi/branding/` |
+| Kubernetes (Helm chart) | `kubectl -n <namespace> get pods`; `kubectl -n <namespace> logs deploy/swirl`; one worker deployment per queue (`deploy/celery-worker-search`, `-pagefetch`, `-interactive`, `-maintenance`, `-corpus`, `-orchestrator`); first-install set-up in `logs job/swirl-post-deploy`; the same `logs/*.log` files inside each pod |
 
 ## Diagnosis by symptom
 
@@ -106,6 +107,39 @@ trace in a log; find the trace before proposing a fix.
 **A link SWIRL generates has no port** ("Forgot Password?", an OAuth
 callback) on an install reached at `host:8000` without a proxy
 - `SWIRL_PORT` is not set; see the port note in `/swirl:install`.
+
+**Kubernetes (Helm chart)**
+- Always name the namespace and check the kubectl context first; never
+  run against a cluster the user has not named.
+- No `admin` user after a first install, and `swirl-post-deploy` failed
+  with `argument --email: expected one argument` → `ADMIN_USER_EMAIL` is
+  not set. Chart 0.7.0 has a default; with an earlier chart set it under
+  `swirl.configMap.envConfig`.
+- A changed value or start script has no effect after `helm upgrade` →
+  the pods were not restarted, because the chart keeps these in
+  ConfigMaps. `kubectl -n <namespace> rollout restart deploy/swirl` (and
+  the worker deployments that use the setting).
+- A pod is `OOMKilled` during an upgrade or restart → a rolling restart
+  runs the old and the new pod side by side for a few minutes; the node
+  needs room for both, most of all with `celeryWorker.enabled: false`,
+  where the SWIRL pod carries every worker.
+- Documents sent to the Semantic Cache are never indexed with
+  `celeryWorker.enabled: false` → a chart before 0.7.0 does not start the
+  corpus worker in that set-up; upgrade the chart.
+- The search worker logs `column swirl_authenticator.jwks_uri does not
+  exist` once, at the start of a fresh install → it started before the
+  database was ready. Searches work; if a source that signs in through
+  OAuth misbehaves afterwards, restart that worker deployment. A future
+  release will address it.
+
+**Logos**
+- The sign-in and lockout pages show the SWIRL mark, not the uploaded
+  logo → known in 5.1; the logo shows everywhere after sign-in. A future
+  release will address it.
+- A 404 and a `WARNING` for a logo file on each page load, on a Docker
+  Compose install made from the bundle's release archive, with no logo
+  uploaded → known in 5.1 and harmless: the page falls back to the
+  built-in logo.
 
 **UI looks stale after an upgrade**
 - Hard refresh (Cmd-Shift-R) - the Galaxy bundle is aggressively cached.

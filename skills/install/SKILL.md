@@ -54,6 +54,13 @@ and watch first-run setup with `docker compose logs -f swirl-init`.
 Login is `admin` with the `ADMIN_PASSWORD` value from `.env` - unlike
 Community, Enterprise has no default password.
 
+The Enterprise images are in private Docker Hub repositories: before the
+pull, the user signs Docker in with the Docker Hub user name and access
+token they were given for SWIRL (`docker login`, or the bundle's
+`sudo ./scripts/docker-login.sh`, which asks for both and does not show
+the token). Never ask for the token or put it on a command line. Without
+the sign-in the pull fails with `pull access denied`.
+
 Before the Enterprise pull, set expectations and check three things in
 `.env`:
 
@@ -104,7 +111,11 @@ search-only installation can set `ollama.enabled: false`. A tool that
 renders the chart without access to the cluster (`helm template`, some
 GitOps controllers) must be given `SECRET_KEY` and the object storage key
 pair in `swirl.secret.envSecrets`, or it generates new ones at every
-render. Follow the Kubernetes Deployment guide at
+render. Two smaller points: with `celeryWorker.enabled: false` (all
+workers in the SWIRL pod) the Semantic Cache needs chart 0.7.0, the first
+that starts the corpus worker there; and a one-node trial with Ollama off
+and small resource requests used about 14 GB of memory, so plan for more
+than 16 GB. Follow the Kubernetes Deployment guide at
 https://docs.swirlaiconnect.com and the chart's README; do not improvise
 chart values from memory.
 
@@ -151,6 +162,8 @@ never individual workers; Celery and Daphne must restart together.
 | UI loads, all searches fail | Migrations unapplied or license invalid (Enterprise → HTTP 402). Run `python manage.py migrate`; check the license. |
 | Search works, AI answers fail | No active AI provider yet, or the local model could not load for lack of memory (Ollama log: `llama-server process has terminated: signal: killed`). See `/swirl:rag`. |
 | "Forgot Password?" on the sign-in page goes nowhere | Quick-start install without `SWIRL_PORT` set; see the port note above. |
+| Enterprise pull fails with `pull access denied` | Docker is not signed in to the private repositories; see the sign-in step above. |
+| Sign-in refused although the password is right | The account is locked after 4 failed attempts in a row. Clear it with `docker exec swirl_app python manage.py axes_reset` (Compose) or `python manage.py axes_reset` (local), then sign in again. |
 | Blank provider list | Seed step skipped; run `python swirl.py load_data` (local) or check init logs (Docker). |
 
 Never run destructive resets (`down -v`, DB drops) without telling the user

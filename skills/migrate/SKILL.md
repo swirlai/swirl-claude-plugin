@@ -212,10 +212,9 @@ unchanged. The full list is under "Upgrading to 5.1" in the Enterprise
 release notes at https://docs.swirlaiconnect.com - read it before the
 preflight gate. What most often matters:
 
-- **Release artifact**: the compose bundle tag follows the 5.0 pattern
-  (`v5_1_0_0`, extracting to `docker-compose-5_1_0_0/`). Confirm the tag
-  exists on https://github.com/swirlai/docker-compose/tags before writing
-  it into instructions.
+- **Release artifact**: the compose bundle tag is `v5_1_0_0` on
+  https://github.com/swirlai/docker-compose (extracting to
+  `docker-compose-5_1_0_0/`).
 - **Migrations**: 5.1 adds Django migrations, applied by the init
   container at first start. The rule from 5.0 holds: the old version must
   never run against a migrated database, and an app rollback needs the
