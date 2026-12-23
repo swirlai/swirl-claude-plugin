@@ -263,9 +263,13 @@ preflight gate. What most often matters:
   posts to the index or cache-ingest APIs must be staff; after changing
   the MCP account's password run `manage.py ensure_token` again.
 - **Flower** starts only with both `FLOWER_USER` and `FLOWER_PASSWORD`.
-- **Kubernetes**: upgrade the Helm chart to 0.6.0 together with the
-  image; with an earlier chart a 5.1 image does not complete a search.
-  It adds Qdrant, object storage and Ollama (each on by default), two
+- **Kubernetes**: upgrade the Helm chart to 0.7.0, the chart for 5.1.
+  Its image tags default to `v5_1_0_0`, so the chart upgrade is also the
+  image upgrade unless the values set the tags (`swirl.image.tag`,
+  `redisCache.image.tag`, `redisBroker.image.tag`, `tika.image.tag`);
+  back up the database first. With a chart before 0.6.0 a 5.1 image does
+  not complete a search. Coming from such a chart, the upgrade
+  adds Qdrant, object storage and Ollama (each on by default), two
   persistent volumes and two more Celery worker deployments - check
   capacity first (the new pods request 2.75 CPU and 9.5Gi between them).
   A renderer without cluster access (`helm template`, some GitOps

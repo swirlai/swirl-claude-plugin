@@ -89,10 +89,15 @@ sequence (migrations, seed data) before Django starts -
 
 ## Kubernetes (Enterprise)
 
-SWIRL 5.1 needs Helm chart 0.6.0 or later: it is the first chart that
-deploys everything SWIRL 5 uses (Qdrant, object storage and Ollama, each
-on by default, plus the extra Celery workers). With an earlier chart a
-5.1 image does not complete a search. Check cluster capacity first - 
+Use Helm chart 0.7.0 for SWIRL 5.1: its SWIRL, Redis and Tika image tags
+default to `v5_1_0_0` (earlier charts default to `latest`), and it gives
+`ADMIN_USER_EMAIL` a default, which the set-up job needs. To run another
+release, set `swirl.image.tag`, `redisCache.image.tag`,
+`redisBroker.image.tag` and `tika.image.tag`. Chart 0.6.0 is the minimum:
+it is the first chart that deploys everything SWIRL 5 uses (Qdrant,
+object storage and Ollama, each on by default, plus the extra Celery
+workers). With an earlier chart a 5.1 image does not complete a search.
+Check cluster capacity first - 
 with default values the new pods request 2.75 CPU and 9.5Gi of memory
 between them, with two new persistent volumes (10Gi and 20Gi). A
 search-only installation can set `ollama.enabled: false`. A tool that
