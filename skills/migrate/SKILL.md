@@ -51,7 +51,8 @@ yourself with access the user granted. Either way, these rules are hard:
    OIDC, cache features, MCP, or TLS changes are separate proposals,
    offered after a green verification, never bundled silently.
 8. **Environment honesty**: if the target is not the shape described here
-   (no systemd, Kubernetes, marketplace VM images, hand-modified scripts
+   (no systemd, Kubernetes beyond the chart upgrade described below,
+   marketplace VM images, hand-modified scripts
    beyond recognition), say so and stop rather than adapting on the fly.
 
 ## The deployment model (Enterprise Docker Compose)
@@ -59,7 +60,10 @@ yourself with access the user granted. Either way, these rules are hard:
 - The deployment is a directory (canonically `/app`) from the public
   bundle `github.com/swirlai/docker-compose`, usually run by a systemd
   unit `swirl`. `systemctl stop swirl` stops every container including
-  the database. When scripting compose directly, pass explicit profiles:
+  the database, and `systemctl restart swirl` restarts the stack. The unit
+  restarts the stack when its containers stop, so on a systemd install
+  stop and restart through the unit, not through compose. Only where no
+  unit manages the stack, script compose directly with explicit profiles:
   `COMPOSE_PROFILES=all docker compose stop` - bare `docker compose stop`
   can miss services.
 - **`.env` is sourced as shell.** Values with spaces or JSON - notably
@@ -70,8 +74,11 @@ yourself with access the user granted. Either way, these rules are hard:
   (`USE_LOCAL_POSTGRES` → db, `USE_NGINX` → nginx, `MCP_ENABLED` → mcp);
   the `COMPOSE_PROFILES` line in `.env` only matters for bare
   `docker compose up`.
-- One-time seeding runs only while
-  `/app/.swirl-application-setup-job-complete.flag` is absent. **An
+- One-time seeding runs only while the set-up flag is absent:
+  `/app/.swirl-flags/swirl-application-setup-job-complete.flag` from 5.1,
+  `/app/.swirl-application-setup-job-complete.flag` in bundles before 5.1
+  (a 5.1 bundle accepts either). Keep the flag when replacing bundle
+  files, or the set-up job runs again against the existing database. **An
   upgraded deployment keeps the flag, so new-version seed objects never
   load by themselves** - seeding after upgrade is always an explicit step.
 - Run app commands via `docker exec swirl_app ...` - both `swirl.py`
@@ -108,9 +115,11 @@ Three backups before any change, in this order:
 2. **Database safety dump**, taken while running (pg_dump is
    transactionally consistent):
    ```bash
+   mkdir -p /app/backups && chmod 700 /app/backups
    docker exec swirl_postgres pg_dump -U <sql-user> -d swirl -Fc -f /tmp/pre.dump
    docker cp swirl_postgres:/tmp/pre.dump /app/backups/swirl-preflight-<date>.dump
-   docker exec swirl_postgres pg_restore --list /tmp/pre.dump | head   # integrity gate
+   docker exec swirl_postgres pg_restore --list /tmp/pre.dump > /dev/null && echo "dump reads OK"   # integrity gate
+   docker exec swirl_postgres rm /tmp/pre.dump
    ```
    This safety copy is never consumed by the migration (take a separate
    dump at stop time); retain it a week past the migration.
@@ -195,22 +204,43 @@ tar czf /app/backups/app-pre-<ver>-<date>.tar.gz --exclude=/app/backups --exclud
   suppresses the seed job), then restart the stack so workers pick up
   prompts:
   ```bash
-  docker exec swirl_app python swirl.py load_data          # add-only, skips existing
+  docker exec swirl_app python swirl.py load_data --skip-logo-load   # adds what is missing, skips existing
   docker exec swirl_app python swirl.py reload_ai_prompts
-  docker exec swirl_app python swirl.py load_branding
   docker exec swirl_app python manage.py reconcile_ollama_url
   ```
-  Then restart with a full profile stop and a fresh service start
-  (`COMPOSE_PROFILES=all docker compose stop`, then the service script or
-  systemd unit) - do not guess compose service names for a targeted
-  restart.
+  **Branding**: plain `load_data` (without `--skip-logo-load`) and
+  `load_branding` both reset the branding configuration - logos and
+  names - to the shipped default. Run them only when the customer has no
+  branding of their own or wants the new default; ask first.
+  `reload_ai_prompts` replaces the shipped prompts with the new
+  release's text; say so if the customer edited any of them.
+  Then restart the whole stack (`sudo systemctl restart swirl` on a
+  systemd install; otherwise a full profile stop and a fresh start with
+  the service script) - do not guess compose service names for a
+  targeted restart.
 
 ## 5.0.x → 5.1.0.0 specifics
 
 Most deployments need no change, and the phase sequence above applies
 unchanged. The full list is under "Upgrading to 5.1" in the Enterprise
-release notes at https://docs.swirlaiconnect.com - read it before the
-preflight gate. What most often matters:
+release notes at https://docs.swirlaiconnect.com/release-notes-enterprise
+- read it before the preflight gate. The bundle carries the tested order
+in `doc/upgrading.md`; for a systemd install it is:
+
+1. `sudo systemctl stop swirl`.
+2. Put the 5.1 bundle files in place over the installation, keeping
+   `.env`, the set-up flag, `logs/`, `backups/` and the certificates.
+3. In `.env` set `SWIRL_VERSION=v5_1_0_0` and `TIKA_VERSION=v5_1_0_0`;
+   between 5.0 and 5.1 no other line has to change.
+4. `sudo ./scripts/install-docker-images.sh` (Docker must be signed in to
+   the private repositories; the service script starts with
+   `--pull never`, so a start without this pull fails on missing images).
+5. `sudo ./scripts/backup.sh` - see **Backups** below: it backs up the
+   5.0 database and then starts SWIRL on 5.1.
+6. Watch `docker logs -f swirl_app_init` for the migrations, then wait
+   for `swirl_app` to be healthy.
+
+What most often matters:
 
 - **Release artifact**: the compose bundle tag is `v5_1_0_0` on
   https://github.com/swirlai/docker-compose (extracting to
@@ -219,9 +249,14 @@ preflight gate. What most often matters:
   container at first start. The rule from 5.0 holds: the old version must
   never run against a migrated database, and an app rollback needs the
   database backup restored too.
-- **`.env`**: 5.1 adds keys with working defaults; rebuild from the new
-  `env.example` as for 5.0 and carry values over with the same quoting
-  check. At first start the bundle removes group and other access from
+- **`.env`**: keep the existing file and change the two version lines;
+  5.1's new keys are optional and listed in the new `env.example`. If you
+  rebuild from `env.example` anyway, carry values over with the same
+  quoting check, and mind `SWIRL_SEARCH_ONLY=auto`, which the 5.1
+  `env.example` carries: with a licence that names neither the Assistant
+  nor the Semantic Cache it switches the installation to search-only (no
+  Ollama container, local AI providers inactive). Remove the line or set
+  it to `False` unless the customer wants that. At first start the bundle removes group and other access from
   `.env`. An existing installation keeps its `SECRET_KEY`; SWIRL logs a
   warning while it is the shipped one, and setting a new one signs every
   user out once.
@@ -231,9 +266,18 @@ preflight gate. What most often matters:
   to `0.0.0.0`. The `swirl_nginx_reloader` container is removed; Nginx
   reloads itself on certificate renewal. A container of the customer's
   own that calls Nginx or the MCP server by container name must also join
-  `swirl_edge_network`.
-- **Behind a reverse proxy or ingress**: set `SWIRL_TRUSTED_PROXY_COUNT`
-  (usually 1), or every sign-in appears to come from the proxy.
+  `swirl_edge_network`, and one that calls Tika must join
+  `swirl_tika_network`. These defaults are applied by the bundle's
+  service scripts (the systemd install). Started by hand with
+  `docker compose up`, port 8000 stays published on every address unless
+  `SWIRL_PUBLISH_PREFIX=127.0.0.1:` is exported, and the old
+  `swirl_nginx_reloader` container stays until it is removed or `up` is
+  given `--remove-orphans`.
+- **Behind a reverse proxy or ingress**: `SWIRL_TRUSTED_PROXY_COUNT` must
+  count the proxies in front, or every sign-in appears to come from the
+  proxy. The service scripts set 1 with `USE_NGINX=true`; add one for
+  each further proxy or load balancer, and set it yourself when starting
+  with `docker compose up` or on Kubernetes.
 - **Sign-in**: an existing staff or superuser account is refused at its
   first SSO sign-in until a superuser allows the link from the Users
   admin; ordinary accounts bind automatically. **Before upgrading, make
@@ -271,6 +315,10 @@ preflight gate. What most often matters:
   adds Qdrant, object storage and Ollama (each on by default), two
   persistent volumes and two more Celery worker deployments - check
   capacity first (the new pods request 2.75 CPU and 9.5Gi between them).
+  The chart is `swirl` in `https://swirlai.github.io/helm-charts`. Its
+  set-up job runs at install only, so a `helm upgrade` loads no new seed
+  objects either: seed explicitly, as for compose, with `kubectl exec`
+  in the SWIRL pod.
   A renderer without cluster access (`helm template`, some GitOps
   controllers) must be given `SECRET_KEY` and the object storage key pair.
 - **Own Celery commands**: 5.1 adds a `search_orchestrator` queue with
@@ -299,22 +347,35 @@ preflight gate. What most often matters:
   installation ships with `auto`. See `/swirl:install`.
 - **SWIRL shown in a frame**: 5.1 refuses to be framed, including by
   pages on its own address. A deployment embedded in another site needs
-  `CSP_FRAME_ANCESTORS` in `.env` (`self` and/or the origins that may,
-  separated by spaces).
+  `CSP_FRAME_ANCESTORS` in `.env`: `self` and/or the origins that may,
+  separated by commas, as in
+  `CSP_FRAME_ANCESTORS=self,https://portal.example.com` (spaces work too,
+  but then the value must be quoted, because `.env` is sourced as shell).
 - **Nightly improvement task**: new at 02:30; it writes recommendations
   and changes nothing by itself. `SWIRL_IMPROVEMENT_PIPELINE_ENABLED=false`
   switches it off.
-- **Backups (compose)**: take a new backup with `scripts/backup.sh` after
-  upgrading - a backup attempted with the 5.0 bundle's script did not
-  complete. Take the pre-upgrade backup with the doctrine above, not with
-  the 5.0 script alone.
+- **Backups (compose)**: never use the 5.0 bundle's `backup.sh`; a
+  backup attempted with it did not complete. With the 5.1 bundle files in
+  place and before the first 5.1 start, run `sudo ./scripts/backup.sh`.
+  It stops SWIRL, dumps the database, writes an encrypted archive to
+  `backups/` (passphrase `ENCRYPTION_PASSWORD`, else `ADMIN_PASSWORD`),
+  then starts SWIRL - on the new release, so this is also the moment the
+  migrations run and it is downtime the customer must have agreed to. It
+  needs `gpg` and `rsync` and a `swirl_postgres` container; with an
+  external database take the dump with the database's own tools instead.
+  `scripts/restore.sh <backup-file>` is the way back. The doctrine's
+  snapshot and safety dump still come first.
 - **Default administrator password**: superusers see a warning in the
   admin while any superuser still uses the shipped password. Change it
-  with `python swirl.py adminpw <username> <new password>` (have the user
-  type the value), or set `SWIRL_ADMIN_PASSWORD` for a container
-  deployment.
-- **Seed and restart** as for 5.0 (`load_data`, `reload_ai_prompts`,
-  `load_branding`), then a full-stack restart.
+  with `python swirl.py adminpw <username> <new password>` (in compose:
+  `docker exec -it swirl_app python swirl.py adminpw ...`; have the user
+  type the value, which must not contain a single quote). Editing
+  `ADMIN_PASSWORD` in `.env` after the first set-up changes nothing;
+  `SWIRL_ADMIN_PASSWORD` is the Community compose variable, not an
+  Enterprise one.
+- **Seed and restart** as for 5.0 - `load_data --skip-logo-load` and
+  `reload_ai_prompts`, with the branding caution above - then a
+  full-stack restart. 5.1's new sources arrive inactive this way.
 
 ## Database move: local container → external PostgreSQL
 
@@ -399,7 +460,9 @@ client commands via the `postgres:16` image already on the host.
   deployment → an aborted first start wrote the one-time flag before
   seeds loaded. `load_data` is add-only and reconciles safely.
 - Compose orphan warnings after upgrade → retired services; remove the
-  stopped containers after verification, not before.
+  stopped containers after verification, not before. A 5.1 bundle
+  started through its service script removes them itself at the first
+  start; a stopped `swirl_app_job` may remain and is harmless.
 - Loaded images won't run on the customer VM → arm64 images side-loaded
   from Apple silicon without `--platform linux/amd64`.
 
@@ -407,26 +470,32 @@ client commands via the `postgres:16` image already on the host.
 
 1. **Inventory the current deployment.** List SearchProviders:
    ```bash
-   curl -s http://localhost:8000/api/swirl/searchproviders/ \
-     -H "Authorization: Token <api-key>"
+   curl -s -u <admin-user> -o providers.json \
+     http://localhost:8000/api/swirl/searchproviders/ && chmod 600 providers.json
    ```
+   `curl -u <admin-user>` asks for the password at a prompt. Write the
+   list to a file as shown and never to the screen: for an administrator
+   it can contain the providers' stored credentials.
    Note which are customized (non-seed) - those are what you migrate.
-   Also note users and any RAG setup (Community: the `OPENAI_API_KEY`
-   env var).
-2. **Stand up Enterprise** alongside, on a different port - do not
+   Also note users and any AI setup: Community's AI Providers
+   (`/api/swirl/aiproviders/`) and any `OPENAI_API_KEY` or
+   `AZURE_OPENAI_*` variables in its compose file.
+2. **Stand up Enterprise** alongside, on a different port (`SWIRL_PORT`
+   in the Enterprise `.env`) - do not
    overwrite the Community stack; you want rollback for free. Use
    `/swirl:install` with the public compose bundle
    (https://github.com/swirlai/docker-compose) and `<license-json>`.
 3. **Carry providers over.** For each customized provider: GET it from
    Community, strip `id`, `owner`, and date fields, POST it to the
    Enterprise endpoint (a provider POST needs username and password
-   sign-in, `curl -u`; an API token is refused for it). Credentials are write-only - the export will not
-   contain usable secrets; the user must re-enter each `<api-key>` /
-   connection string. Never ask them to paste secrets into chat - have
+   sign-in, `curl -u`; an API token is refused for it). Treat the export
+   as secret: it can carry credentials. Do not print it; have the user
+   check or re-enter each `<api-key>` / connection string in the file or
+   in the Enterprise admin, and delete the file afterwards. Never ask them to paste secrets into chat - have
    them edit the JSON file or the admin UI directly.
 4. **Recreate users** (admin UI or API), then re-do AI setup as
-   Enterprise AI Providers (`/swirl:rag`) - the env-var key does not
-   carry over.
+   Enterprise AI Providers (`/swirl:rag`) - neither the Community AI
+   Providers nor an env-var key carry over.
 5. **Verify** with the same query on both stacks side by side: same
    sources responding, results ranked, RAG answering with citations.
    Only then retire the Community stack.

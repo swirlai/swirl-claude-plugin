@@ -1,8 +1,9 @@
 ---
 name: install
 description: |
-  Guided installation of SWIRL - Docker Compose (recommended) or local
-  development install - with post-install verification. /swirl:install
+  Guided installation of SWIRL - Docker Compose (recommended), Kubernetes
+  with the Helm chart, or a local development install - with post-install
+  verification. /swirl:install
 user_invocable: true
 ---
 
@@ -39,27 +40,35 @@ have the user change the password immediately after first sign-in.
 
 **Enterprise** (documented quick start):
 ```bash
-git clone https://github.com/swirlai/docker-compose.git swirl-compose
+git clone -b v5_1_0_0 https://github.com/swirlai/docker-compose.git swirl-compose
 cd swirl-compose
 cp env.example .env
 ```
-In `.env`, set the four REQUIRED values: `SWIRL_LICENSE=<license-json>`,
+`-b v5_1_0_0` pins the bundle to the 5.1.0.0 release; use the tag of the
+release the user is licensed for. This path needs Docker Compose 2.20.2
+or later (`docker compose version`).
+
+In `.env`, set the four REQUIRED values: `SWIRL_LICENSE='<license-json>'`
+(keep the single quotes),
 `ADMIN_PASSWORD`, `SQL_USER`, and `SQL_PASSWORD` - never commit that file,
 never echo the license. From SWIRL 5.1 a new installation started this way
 also needs its own `SECRET_KEY` in `.env` first
 (`echo "SECRET_KEY=\"$(openssl rand -hex 32)\"" >> .env`); without one
-the `swirl-init` container stops and says so. Then
-`docker compose pull && docker compose up -d`,
+the `swirl-init` container stops and says so.
+
+The SWIRL images are in private Docker Hub repositories, so sign Docker
+in before the pull, as the same user that will run it:
+`docker login -u <docker-hub-user>`, pasting at the prompt the access
+token the user was given for SWIRL. Never ask for the token or put it on
+a command line. The bundle's `scripts/docker-login.sh` does the same (on
+Ubuntu and Debian it first removes the `golang-docker-credential-helpers`
+package); run it with `sudo` only if `docker compose` is also run with
+`sudo`. Without the sign-in the pull fails with `pull access denied`.
+
+Then `docker compose pull && docker compose up -d`,
 and watch first-run setup with `docker compose logs -f swirl-init`.
 Login is `admin` with the `ADMIN_PASSWORD` value from `.env` - unlike
 Community, Enterprise has no default password.
-
-The Enterprise images are in private Docker Hub repositories: before the
-pull, the user signs Docker in with the Docker Hub user name and access
-token they were given for SWIRL (`docker login`, or the bundle's
-`sudo ./scripts/docker-login.sh`, which asks for both and does not show
-the token). Never ask for the token or put it on a command line. Without
-the sign-in the pull fails with `pull access denied`.
 
 Before the Enterprise pull, set expectations and check three things in
 `.env`:
@@ -70,7 +79,7 @@ Before the Enterprise pull, set expectations and check three things in
   uses about 8 GB by itself and the bundled local model about 5 GB more.
   With less, searches work but AI answers fail when the model cannot
   load. On a laptop, uncomment the lower worker counts in the
-  "MACOS SPECIFIC" block of `env.example`
+  "MACOS SPECIFIC" block of `.env`
   (`SWIRL_SEARCH_CONCURRENCY=5` and the three lines with it).
 - **Search-only mode (5.1+).** No local language model, no Ollama
   container, no SWIRL Assistant; federated search, ranking,
@@ -78,8 +87,7 @@ Before the Enterprise pull, set expectations and check three things in
   `.env`: `auto` (what a new bundle ships with) turns it on when the
   license carries neither the Assistant nor the Semantic Cache; `True` /
   `False` force it. When running `docker compose up` by hand in this
-  mode, set `COMPOSE_PROFILES="search-only,db,setup"` (Docker Compose
-  2.20.2 or later). To go back to the full stack: set it to `False`,
+  mode, set `COMPOSE_PROFILES="search-only,db,setup"`. To go back to the full stack: set it to `False`,
   restart, then
   `docker compose exec swirl python manage.py search_only_sync --restore`.
 - **Port, when there is no reverse proxy.** SWIRL builds its own address
@@ -89,10 +97,15 @@ Before the Enterprise pull, set expectations and check three things in
   addresses come out without the port. Leave it commented out when
   `USE_NGINX=true` or another proxy is in front on a standard port.
 
-Either way, wait for the stack: the `swirl` container logs show the init
-sequence (migrations, seed data) before Django starts - 
-`docker compose logs -f swirl` until the server accepts connections. UI at
-`http://localhost:8000/galaxy/`.
+Either way, wait for the stack. Community: `docker-compose up` runs in the
+foreground (services `redis` and `app`); wait until its output settles.
+Enterprise: `docker compose logs -f swirl-init` shows the migrations;
+then `docker compose ps` until `swirl_app` is `healthy`; then
+`docker compose logs -f swirl-job` until it prints `Setup complete` - 
+that job creates the admin user and loads the sources and AI providers,
+so sign-in fails before it has finished. The web server's own output goes
+to `logs/django.log` in the bundle folder, not to `docker compose logs`.
+UI at `http://localhost:8000/galaxy/`.
 
 ## Kubernetes (Enterprise)
 
@@ -107,7 +120,9 @@ workers). With an earlier chart a 5.1 image does not complete a search.
 Check cluster capacity first - 
 with default values the new pods request 2.75 CPU and 9.5Gi of memory
 between them, with two new persistent volumes (10Gi and 20Gi). A
-search-only installation can set `ollama.enabled: false`. A tool that
+search-only installation sets `SWIRL_SEARCH_ONLY: "True"` under
+`swirl.configMap.envConfig` and `ollama.enabled: false`; switching Ollama
+off does not turn the mode on by itself. A tool that
 renders the chart without access to the cluster (`helm template`, some
 GitOps controllers) must be given `SECRET_KEY` and the object storage key
 pair in `swirl.secret.envSecrets`, or it generates new ones at every
@@ -115,9 +130,11 @@ render. Two smaller points: with `celeryWorker.enabled: false` (all
 workers in the SWIRL pod) the Semantic Cache needs chart 0.7.0, the first
 that starts the corpus worker there; and a one-node trial with Ollama off
 and small resource requests used about 14 GB of memory, so plan for more
-than 16 GB. Follow the Kubernetes Deployment guide at
-https://docs.swirlaiconnect.com and the chart's README; do not improvise
-chart values from memory.
+than 16 GB. The chart repository is
+`helm repo add swirlai https://swirlai.github.io/helm-charts`. Follow the
+Kubernetes Deployment guide at
+https://docs.swirlaiconnect.com/kubernetes-guide and the chart's README;
+do not improvise chart values from memory.
 
 ## Path B - local (non-Docker) install
 
@@ -125,18 +142,27 @@ chart values from memory.
 the Docker path above is the supported fast route; don't improvise local
 commands from memory.
 
-**Enterprise** (requires Python 3.11+; PostgreSQL for production-like use):
+**Enterprise** source install - for those with access to the Enterprise
+source repository; customers install with Docker Compose or Kubernetes.
+Needs Python 3.11+ (5.1 is built and tested on 3.14), PostgreSQL, Redis,
+`jq`, and Docker running (`install-ui.sh` takes the UI from an image):
 
 ```bash
 git clone -b main <swirl-repo-url> swirl
 cd swirl
-./install.sh
+python3 -m venv .venv && source .venv/bin/activate
+./install.sh                      # also creates .env from .env.dist
+# add SWIRL_LICENSE=<license-json> and the database settings to .env now
 python swirl.py config_db        # schema, migrations, initial admin user
 python swirl.py load_data        # branding, SearchProviders, AI Providers
 python manage.py collectstatic
 ./install-ui.sh                   # the Galaxy UI; without it /galaxy/ has nothing to serve
 python swirl.py start
 ```
+
+`config_db` creates `admin` with the public default password unless it is
+given `-username`, `-password` and `-email`; have the user change it at
+once. Without `SWIRL_LICENSE` in `.env` Enterprise does not operate.
 
 `swirl.py start` launches the full stack (Django/Daphne + Celery workers).
 To restart, always restart the whole stack - `python swirl.py restart` - 
@@ -157,14 +183,15 @@ never individual workers; Celery and Daphne must restart together.
 
 | Symptom | Cause / fix |
 |---|---|
-| Port 8000 in use | Another stack running; stop it or change the published port. |
-| Init container loops | Database not ready or stale volume; `docker compose down -v` for a truly clean start (destroys data - confirm first). |
-| UI loads, all searches fail | Migrations unapplied or license invalid (Enterprise → HTTP 402). Run `python manage.py migrate`; check the license. |
+| Port 8000 in use | Another stack running; stop it, or change the port: `SWIRL_PORT` in `.env` (Enterprise), the `ports:` line of the compose file (Community). |
+| Enterprise: `swirl_app` never starts and `swirl_app_init` has exited | `docker compose logs swirl-init` says why. New install without `SECRET_KEY`: add one (see above) and `docker compose up -d` again. Database not reachable: check the `SQL_*` values. |
+| A truly clean start is needed (Enterprise) | `docker compose --profile all down -v`, and delete the set-up flags in `.swirl-flags/` so the set-up job runs again. Destroys data - confirm first. |
+| UI loads, all searches fail | Migrations unapplied or license invalid (Enterprise → HTTP 402). Local: `python manage.py migrate`. Docker Compose: `docker compose logs swirl-init` shows why the migrations did not finish. Check the license. |
 | Search works, AI answers fail | No active AI provider yet, or the local model could not load for lack of memory (Ollama log: `llama-server process has terminated: signal: killed`). See `/swirl:rag`. |
 | "Forgot Password?" on the sign-in page goes nowhere | Quick-start install without `SWIRL_PORT` set; see the port note above. |
 | Enterprise pull fails with `pull access denied` | Docker is not signed in to the private repositories; see the sign-in step above. |
-| Sign-in refused although the password is right | The account is locked after 4 failed attempts in a row. Clear it with `docker exec swirl_app python manage.py axes_reset` (Compose) or `python manage.py axes_reset` (local), then sign in again. |
-| Blank provider list | Seed step skipped; run `python swirl.py load_data` (local) or check init logs (Docker). |
+| Enterprise: sign-in refused although the password is right | The account is locked after 4 failed attempts in a row. Clear it with `docker exec swirl_app python manage.py axes_reset` (Compose) or `python manage.py axes_reset` (local), then sign in again. |
+| Blank provider list | Seed step skipped; run `python swirl.py load_data` (local) or read `docker compose logs swirl-job` (Enterprise Docker Compose). |
 
 Never run destructive resets (`down -v`, DB drops) without telling the user
 data will be lost and getting an explicit yes.
