@@ -363,6 +363,16 @@ What most often matters:
   migrations run and it is downtime the customer must have agreed to. It
   needs `gpg` and `rsync` and a `swirl_postgres` container; with an
   external database take the dump with the database's own tools instead.
+  Both scripts call `systemctl stop swirl` / `systemctl start swirl`, so
+  they also need the bundle's systemd service; on a stack started by
+  hand with `docker compose up -d` (and on macOS) they stop at that
+  line. There, back up the database directly, with SWIRL stopped
+  (`docker compose stop swirl`):
+  `docker exec swirl_postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d swirl -F c' > swirl.dump`,
+  and restore with
+  `docker exec -i swirl_postgres sh -c 'pg_restore --clean --if-exists -U "$POSTGRES_USER" -d swirl' < swirl.dump`,
+  then `docker compose start swirl`. That covers the database only: keep
+  a copy of `.env` and `uploads/` as well.
   `scripts/restore.sh <backup-file>` is the way back. The doctrine's
   snapshot and safety dump still come first.
 - **Default administrator password**: superusers see a warning in the

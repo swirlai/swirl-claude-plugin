@@ -65,7 +65,8 @@ streamable HTTP.
 3. On the SWIRL host:
    `claude mcp add --transport http swirl http://localhost:8675/mcp`.
    For Claude Desktop and other hosts it is an `mcpServers` entry with
-   `"type": "http"` and that `url`. No token goes in the client; the
+   `"type": "http"` and that `url`. `claude mcp list` should then show
+   the server as connected. No token goes in the client; the
    container holds it.
 4. The port is published on 127.0.0.1 only. To reach it from another
    machine set `SWIRL_MCP_PUBLISH_ADDRESS="0.0.0.0"`, and only on a

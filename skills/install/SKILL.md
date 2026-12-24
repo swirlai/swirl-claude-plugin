@@ -87,9 +87,14 @@ Before the Enterprise pull, set expectations and check three things in
   `.env`: `auto` (what a new bundle ships with) turns it on when the
   license carries neither the Assistant nor the Semantic Cache; `True` /
   `False` force it. When running `docker compose up` by hand in this
-  mode, set `COMPOSE_PROFILES="search-only,db,setup"`. To go back to the full stack: set it to `False`,
-  restart, then
-  `docker compose exec swirl python manage.py search_only_sync --restore`.
+  mode, set `COMPOSE_PROFILES="search-only,db,setup"`, and when
+  switching an installation that is already running, stop it first with
+  `docker compose --profile all down` (no `-v`): a plain
+  `docker compose up -d` leaves the `swirl_ollama` container running.
+  To go back to the full stack: set it to `False`, put `svc` back in
+  place of `search-only`, stop and start the same way, then
+  `docker compose exec swirl python manage.py search_only_sync --restore`
+  - without it the local-model rows stay inactive.
 - **Port, when there is no reverse proxy.** SWIRL builds its own address
   (links such as "Forgot Password?", OAuth callbacks) from `PROTOCOL`,
   `SWIRL_FQDN` and `SWIRL_PORT`. On a quick-start install reached at
@@ -186,7 +191,8 @@ never individual workers; Celery and Daphne must restart together.
 | Port 8000 in use | Another stack running; stop it, or change the port: `SWIRL_PORT` in `.env` (Enterprise), the `ports:` line of the compose file (Community). |
 | Enterprise: `swirl_app` never starts and `swirl_app_init` has exited | `docker compose logs swirl-init` says why. New install without `SECRET_KEY`: add one (see above) and `docker compose up -d` again. Database not reachable: check the `SQL_*` values. |
 | Enterprise: after a later `docker compose up -d` (for example after an `.env` change), `swirl_app_job` shows `Exited (1)` and its log says "That username is already taken" | Harmless. Started by hand, Compose runs the one-time set-up job again; it stops at its first step because the admin account exists, and changes nothing. To stop it running, take `setup` out of `COMPOSE_PROFILES` in `.env` once the first set-up has finished. (The bundle's service scripts do this by themselves.) |
-| A truly clean start is needed (Enterprise) | `docker compose --profile all down -v`, and delete the set-up flags in `.swirl-flags/` so the set-up job runs again. Destroys data - confirm first. |
+| A truly clean start is needed (Enterprise) | `docker compose --profile all down -v`. On an installation started by the bundle's service scripts, also delete the set-up flag in `.swirl-flags/` so that the set-up job runs again (a stack started by hand runs the job whenever `setup` is in `COMPOSE_PROFILES`). Destroys data - confirm first. |
+| Community: `docker-compose up` fails with `127.0.0.1:6379 ... address already in use` | The quick-start file publishes its Redis on the host's port 6379 and something there already uses it, usually a local Redis. Stop that one, or delete the two `ports:` lines under `redis` in the downloaded `docker-compose.yaml`; SWIRL reaches its Redis inside the Compose network and does not need the port published. |
 | UI loads, all searches fail | Migrations unapplied or license invalid (Enterprise → HTTP 402). Local: `python manage.py migrate`. Docker Compose: `docker compose logs swirl-init` shows why the migrations did not finish. Check the license. |
 | Search works, AI answers fail | No active AI provider yet, or the local model could not load for lack of memory (Ollama log: `llama-server process has terminated: signal: killed`). See `/swirl:rag`. |
 | "Forgot Password?" on the sign-in page goes nowhere | Quick-start install without `SWIRL_PORT` set; see the port note above. |
