@@ -41,8 +41,9 @@ installed version; the latest release is on the
 | `/swirl:troubleshoot` | Log-driven diagnosis of a misbehaving deployment |
 
 Both editions are supported: skills call out the differences where they
-matter (install paths, RAG configuration, and the MCP server, which is an
-Enterprise feature).
+matter (install paths, RAG configuration, and the MCP server: `/swirl:mcp`
+sets up the server built into SWIRL Enterprise, and points Community
+users to Community's own separate MCP server).
 
 ## See it in action
 
