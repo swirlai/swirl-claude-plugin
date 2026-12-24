@@ -31,7 +31,7 @@ installed version; the latest release is on the
 | Command | What it does |
 |---|---|
 | `/swirl:start` | Assess where you are and route to the right skill |
-| `/swirl:install` | Guided install - Docker Compose or local - with live verification |
+| `/swirl:install` | Guided install - Docker Compose, Kubernetes (Helm chart) or local - with live verification |
 | `/swirl:railway` | Deploy and manage SWIRL on Railway - the one-click hosted template |
 | `/swirl:provider` | SearchProvider wizard: connect a source using 25+ built-in connectors |
 | `/swirl:connector` | Develop a custom connector when no built-in fits |
@@ -41,8 +41,9 @@ installed version; the latest release is on the
 | `/swirl:troubleshoot` | Log-driven diagnosis of a misbehaving deployment |
 
 Both editions are supported: skills call out the differences where they
-matter (install paths, RAG configuration, and the MCP server, which is an
-Enterprise feature).
+matter (install paths, RAG configuration, and the MCP server: `/swirl:mcp`
+sets up the server built into SWIRL Enterprise, and points Community
+users to Community's own separate MCP server).
 
 ## See it in action
 
