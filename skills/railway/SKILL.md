@@ -50,8 +50,9 @@ consequence named.
    does not change the password, and after a password change in SWIRL
    the variable is out of date.
 6. First search works out of the box with the shipped public sources
-   (on SWIRL 5.1: Google News, the Internet Archive, arXiv and Europe
-   PMC; the set differs by release). RAG answers need an AI provider
+   (on SWIRL 5.1 a default search covers Google News and arXiv; the
+   Internet Archive and Europe PMC are active and can be picked in the
+   source list; the set differs by release). RAG answers need an AI provider
    (next section).
 
 ## Template variables

@@ -50,10 +50,18 @@ streamable HTTP.
    account every MCP call acts as (default `admin`; a dedicated account
    that is not an administrator is better). Leave `SWIRL_MCP_PORT` at
    8675.
-2. Start the stack with the bundle's scripts. On a first set-up the
-   account gets the token automatically. On an installation that was
-   already set up, run once:
+2. Start the stack. The bundle's service scripts add the MCP container
+   when `MCP_ENABLED=true`. When the stack is run by hand with
+   `docker compose up -d`, that setting does nothing by itself: also add
+   `mcp` to `COMPOSE_PROFILES` in `.env` (for example
+   `"svc,db,setup,mcp"`), then `docker compose up -d` again. On a first
+   set-up the account gets the token automatically. On an installation
+   that was already set up, run once:
    `docker exec swirl_app python manage.py ensure_token <username>`.
+   This replaces the account's API token: anything else that used the
+   old token of that account gets 401 from then on, which is one more
+   reason for a dedicated account. Until it has run, every tool answers
+   "unauthorized (HTTP 401)".
 3. On the SWIRL host:
    `claude mcp add --transport http swirl http://localhost:8675/mcp`.
    For Claude Desktop and other hosts it is an `mcpServers` entry with
@@ -138,9 +146,10 @@ SWIRL user.
 |---|---|
 | Every tool fails with a license message | SWIRL license missing/invalid (SAPI answers 402). Check `swirl://license`. |
 | `chat` refuses ("Chat is not available ...") | The license lacks the `chat_api` feature (check `swirl://license`), or the token's user lacks the chat permission, or the token is no longer valid (then the other tools fail with 401 too). On SWIRL 5.0 `chat` is also refused in static-token mode even with the feature licensed (fixed in 5.1); use `search_rag` there. |
-| `chat` answers with an error when `providers` is given | Pass numeric provider ids (from `list_providers`) to `chat`, even though the tool's own description mentions names and tags; names and tags are accepted by `search` but not by `chat`. |
+| `chat` answers with an error when `providers` is given | Pass provider ids (from `list_providers`) to `chat`, written as strings (`["64"]`, not `[64]`), even though the tool's own description mentions names and tags; names and tags are accepted by `search` but not by `chat`. |
 | `search` fails on `providers` | It takes a list (`["<name-or-tag>"]`), not a single string. |
 | Tools time out on RAG | Cold local model; raise `SWIRL_MCP_RAG_POLL_TIMEOUT`. |
+| `chat` returns `"status": "timeout"` with an empty reply | The model had not answered within the tool's wait (common with the bundled local model on CPU). Do not send the question again: call `chat` with the same `chat_id` and a short follow-up such as "continue", and a larger `timeout`. |
 | Connection refused | `SWIRL_MCP_BASE_URL` wrong from the server's vantage point (containers: `host.docker.internal`, not `localhost`). |
 | MCP port unreachable from another host after a 5.1 upgrade (compose) | 5.1 publishes the MCP port on 127.0.0.1 by default. Set `SWIRL_MCP_PUBLISH_ADDRESS=0.0.0.0` in `.env` only if other hosts must reach it directly. |
 | Tools fail with 401 after the MCP account's password was changed or the account was deactivated | Either one removes the account's API token (5.1). Docker Compose: `docker exec swirl_app python manage.py ensure_token <username>` gives the account the token already in `SWIRL_MCP_TOKEN`; nothing else changes. Helm: run `helm upgrade`; the token job provisions it again. stdio set-up: run `python manage.py drf_create_token <username>` again and put the new value in the client's `SWIRL_MCP_TOKEN`. |

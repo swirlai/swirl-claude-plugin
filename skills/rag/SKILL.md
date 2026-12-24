@@ -83,7 +83,8 @@ runtime behavior change - flag it as such.
    `http://ollama:11434`, the models `llama3.1:8b` and
    `mxbai-embed-large` are already in its image, and set-up points the
    preloaded Ollama rows there; a new row you create must use that
-   address as `api_base`. Ollama on the host instead: pull the model
+   address as `api_base` inside its `config`
+   (`{"api_base": "http://ollama:11434"}`). Ollama on the host instead: pull the model
    first and use `http://host.docker.internal:11434` from containers
    (`http://localhost:11434` for a source install). Note: some client libraries require the `api_key` field to
    be non-empty even for local Ollama - use any placeholder string.
